@@ -1,54 +1,52 @@
-import mongoose from 'mongoose'
+import { DataTypes } from 'sequelize'
+import sequelize from '../config/database.js'
 
-const safeZoneSchema = new mongoose.Schema(
-  {
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-    name: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    description: String,
-    center: {
-      type: {
-        type: String,
-        enum: ['Point'],
-        default: 'Point',
-      },
-      coordinates: {
-        type: [Number], // [longitude, latitude]
-        required: true,
-      },
-    },
-    radius: {
-      type: Number,
-      required: true,
-      unit: 'meters',
-    },
-    isActive: {
-      type: Boolean,
-      default: true,
-    },
-    alertsEnabled: {
-      type: Boolean,
-      default: true,
-    },
-    alertChannels: {
-      push: { type: Boolean, default: true },
-      email: { type: Boolean, default: true },
-      sms: { type: Boolean, default: false },
-    },
+const SafeZone = sequelize.define('SafeZone', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
   },
-  {
-    timestamps: true,
-  }
-)
+  userId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    comment: 'Creator of this safe zone',
+  },
+  name: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  description: {
+    type: DataTypes.TEXT,
+  },
+  geometry: {
+    type: DataTypes.GEOMETRY('POLYGON', 4326),
+    allowNull: false,
+    comment: 'PostGIS polygon defining the safe zone boundary',
+  },
+  isActive: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: true,
+  },
+  alertsEnabled: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: true,
+  },
+  alertPush: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: true,
+  },
+  alertEmail: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: true,
+  },
+  alertSms: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+  },
+}, {
+  tableName: 'safe_zones',
+  underscored: true,
+})
 
-// Create geospatial index for zone queries
-safeZoneSchema.index({ center: '2dsphere' })
-
-export default mongoose.model('SafeZone', safeZoneSchema)
+export default SafeZone

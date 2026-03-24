@@ -1,27 +1,45 @@
-import mongoose from 'mongoose'
+import { Sequelize } from 'sequelize'
+
+const sequelize = new Sequelize(
+  process.env.DB_NAME || 'trackerfin',
+  process.env.DB_USER || 'postgres',
+  process.env.DB_PASSWORD || 'password123',
+  {
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT) || 5432,
+    dialect: 'postgres',
+    logging: process.env.NODE_ENV === 'development' ? console.log : false,
+    pool: {
+      max: 10,
+      min: 0,
+      acquire: 30000,
+      idle: 10000,
+    },
+  }
+)
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const connectDB = async () => {
-  try {
-    const mongoURI = process.env.MONGODB_URI || 'mongodb://localhost:27017/trackerfin'
-    
-    await mongoose.connect(mongoURI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    })
-    
-    console.log('✅ MongoDB Connected')
-  } catch (error) {
-    console.error('❌ MongoDB Connection Error:', error.message)
-    process.exit(1)
+  const maxRetries = 10
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      await sequelize.authenticate()
+      console.log('✅ PostgreSQL Connected')
+
+      // Sync all models (creates tables if they don't exist)
+      await sequelize.sync({ alter: process.env.NODE_ENV === 'development' })
+      console.log('✅ Database tables synced')
+      return
+    } catch (error) {
+      console.log(`⏳ Database not ready (attempt ${attempt}/${maxRetries}): ${error.message}`)
+      if (attempt === maxRetries) {
+        console.error('❌ Could not connect to PostgreSQL after all retries')
+        process.exit(1)
+      }
+      await sleep(3000)
+    }
   }
 }
 
-export const disconnectDB = async () => {
-  try {
-    await mongoose.disconnect()
-    console.log('✅ MongoDB Disconnected')
-  } catch (error) {
-    console.error('❌ MongoDB Disconnection Error:', error.message)
-    process.exit(1)
-  }
-}
+export default sequelize

@@ -1,15 +1,9 @@
-// Safe Zones Service
 import api from './api'
 
 const zoneService = {
-  create: async (name, description, latitude, longitude, radius, alertChannels) => {
+  create: async ({ name, description, coordinates, alertsEnabled, alertPush, alertEmail, alertSms }) => {
     const response = await api.post('/zones', {
-      name,
-      description,
-      latitude,
-      longitude,
-      radius,
-      alertChannels,
+      name, description, coordinates, alertsEnabled, alertPush, alertEmail, alertSms,
     })
     return response.data.data
   },

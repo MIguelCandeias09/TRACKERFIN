@@ -1,101 +1,65 @@
-import mongoose from 'mongoose'
+import { DataTypes } from 'sequelize'
+import sequelize from '../config/database.js'
 
-const sessionSchema = new mongoose.Schema(
-  {
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-    finId: {
-      type: String,
-      required: true,
-      description: 'Unique identifier for the fin device',
-    },
-    startTime: {
-      type: Date,
-      required: true,
-    },
-    endTime: {
-      type: Date,
-    },
-    status: {
-      type: String,
-      enum: ['active', 'completed', 'paused'],
-      default: 'active',
-    },
-    location: {
-      type: {
-        type: String,
-        enum: ['Point'],
-        default: 'Point',
-      },
-      coordinates: {
-        type: [Number], // [longitude, latitude]
-      },
-    },
-    safeZoneId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'SafeZone',
-    },
-    metrics: {
-      totalDistance: {
-        type: Number,
-        default: 0,
-        unit: 'meters',
-      },
-      maxSpeed: {
-        type: Number,
-        default: 0,
-        unit: 'km/h',
-      },
-      averageSpeed: {
-        type: Number,
-        default: 0,
-        unit: 'km/h',
-      },
-      timeInMotion: {
-        type: Number,
-        default: 0,
-        unit: 'seconds',
-      },
-      timeStationary: {
-        type: Number,
-        default: 0,
-        unit: 'seconds',
-      },
-      wavesCaught: {
-        type: Number,
-        default: 0,
-      },
-    },
-    trackingPoints: [
-      {
-        timestamp: Date,
-        latitude: Number,
-        longitude: Number,
-        speed: Number,
-        altitude: Number,
-      },
-    ],
-    alerts: [
-      {
-        type: {
-          type: String,
-          enum: ['zone_exit', 'device_disconnect', 'low_battery'],
-        },
-        timestamp: Date,
-        message: String,
-      },
-    ],
-    notes: String,
+const Session = sequelize.define('Session', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
   },
-  {
-    timestamps: true,
-  }
-)
+  userId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
+  finId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
+  safeZoneId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+  },
+  startTime: {
+    type: DataTypes.DATE,
+    allowNull: false,
+    defaultValue: DataTypes.NOW,
+  },
+  endTime: {
+    type: DataTypes.DATE,
+  },
+  status: {
+    type: DataTypes.ENUM('active', 'completed', 'paused'),
+    defaultValue: 'active',
+  },
+  startLocation: {
+    type: DataTypes.GEOMETRY('POINT', 4326),
+    comment: 'PostGIS point where session started',
+  },
+  totalDistance: {
+    type: DataTypes.FLOAT,
+    defaultValue: 0,
+    comment: 'Total distance in meters',
+  },
+  maxSpeed: {
+    type: DataTypes.FLOAT,
+    defaultValue: 0,
+    comment: 'Max speed in km/h',
+  },
+  avgSpeed: {
+    type: DataTypes.FLOAT,
+    defaultValue: 0,
+    comment: 'Average speed in km/h',
+  },
+  wavesCaught: {
+    type: DataTypes.INTEGER,
+    defaultValue: 0,
+  },
+  notes: {
+    type: DataTypes.TEXT,
+  },
+}, {
+  tableName: 'sessions',
+  underscored: true,
+})
 
-// Create geospatial index for location queries
-sessionSchema.index({ location: '2dsphere' })
-
-export default mongoose.model('Session', sessionSchema)
+export default Session

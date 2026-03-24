@@ -1,96 +1,113 @@
-import React from 'react'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { FiMail, FiLock, FiArrowRight } from 'react-icons/fi'
+import useAuthStore from '../stores/useAuthStore'
 
 function Login() {
+  const navigate = useNavigate()
+  const { login } = useAuthStore()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      await login(email, password)
+      navigate('/dashboard')
+    } catch (err) {
+      setError(err.response?.data?.message || 'Email ou password incorretos.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-900 via-primary-800 to-accent-600 flex items-center justify-center p-4">
-      {/* Background Pattern */}
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-accent-400 rounded-full mix-blend-multiply filter blur-3xl opacity-20"></div>
-        <div className="absolute bottom-0 left-0 w-96 h-96 bg-cyan-400 rounded-full mix-blend-multiply filter blur-3xl opacity-20"></div>
+    <div className="min-h-screen hero-gradient flex items-center justify-center p-4">
+      {/* Background blobs */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-400 rounded-full mix-blend-multiply filter blur-3xl opacity-20" />
+        <div className="absolute bottom-0 left-0 w-96 h-96 bg-cyan-400 rounded-full mix-blend-multiply filter blur-3xl opacity-10" />
       </div>
 
-      {/* Login Card */}
       <div className="relative w-full max-w-md">
-        <div className="bg-white rounded-2xl shadow-2xl p-8 border border-neutral-100">
+        <div className="bg-white rounded-2xl shadow-2xl p-8">
           {/* Logo */}
           <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-gradient-to-br from-primary-900 to-accent-500 rounded-lg flex items-center justify-center text-white font-bold text-2xl mx-auto mb-4">
-              TF
-            </div>
-            <h1 className="text-3xl font-bold text-primary-900">TrackerFin</h1>
-            <p className="text-neutral-600 mt-2">Monitor inteligente de surf</p>
+            <img src="/logo.png" alt="TrackerFin" className="w-14 h-14 object-contain mx-auto mb-3" />
+            <h1 className="text-2xl font-bold text-gray-900">Bem-vindo de volta</h1>
+            <p className="text-gray-500 text-sm mt-1">Entra na tua conta TrackerFin</p>
           </div>
 
+          {/* Error */}
+          {error && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+              {error}
+            </div>
+          )}
+
           {/* Form */}
-          <form className="space-y-6">
-            {/* Email */}
+          <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="block text-sm font-semibold text-neutral-700 mb-2">
-                Email
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Email</label>
               <div className="relative">
-                <FiMail className="absolute left-4 top-1/2 transform -translate-y-1/2 text-neutral-400" />
+                <FiMail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                 <input
                   type="email"
-                  placeholder="joao@example.com"
-                  defaultValue="joao@example.com"
-                  className="w-full pl-12 pr-4 py-3 border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-500"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="email@exemplo.com"
+                  required
+                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
                 />
               </div>
             </div>
 
-            {/* Password */}
             <div>
-              <label className="block text-sm font-semibold text-neutral-700 mb-2">
-                Password
-              </label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
               <div className="relative">
-                <FiLock className="absolute left-4 top-1/2 transform -translate-y-1/2 text-neutral-400" />
+                <FiLock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                 <input
                   type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  defaultValue="password123"
-                  className="w-full pl-12 pr-4 py-3 border border-neutral-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-500"
+                  required
+                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
                 />
               </div>
             </div>
 
-            {/* Remember Me */}
-            <div className="flex items-center gap-2">
-              <input type="checkbox" id="remember" className="w-4 h-4" defaultChecked />
-              <label htmlFor="remember" className="text-sm text-neutral-600">
-                Lembrar-me
-              </label>
-            </div>
-
-            {/* Login Button */}
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-accent-500 to-accent-600 text-white rounded-lg font-semibold hover:shadow-lg transition-shadow"
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-2 py-2.5 bg-cyan-500 text-white rounded-lg font-semibold text-sm hover:bg-cyan-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              Entrar
-              <FiArrowRight size={20} />
+              {loading ? 'A entrar...' : 'Entrar'}
+              {!loading && <FiArrowRight size={16} />}
             </button>
           </form>
 
           {/* Divider */}
-          <div className="relative my-8">
+          <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-neutral-200"></div>
+              <div className="w-full border-t border-gray-200" />
             </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-white text-neutral-500">Novo em TrackerFin?</span>
+            <div className="relative flex justify-center text-xs">
+              <span className="px-2 bg-white text-gray-400">Novo em TrackerFin?</span>
             </div>
           </div>
 
-          {/* Register Link */}
-          <button
-            type="button"
-            className="w-full px-6 py-3 bg-neutral-100 text-primary-900 rounded-lg font-semibold hover:bg-neutral-200 transition-colors"
+          {/* Register link */}
+          <Link
+            to="/register"
+            className="block w-full text-center py-2.5 border border-gray-300 text-gray-700 rounded-lg font-medium text-sm hover:bg-gray-50 transition-colors"
           >
             Criar Conta
-          </button>
+          </Link>
         </div>
       </div>
     </div>

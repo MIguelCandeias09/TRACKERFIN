@@ -1,0 +1,58 @@
+services:
+  # Base de Dados PostgreSQL + PostGIS (para queries geoespaciais e geofencing)
+  db:
+    image: postgis/postgis:15-3.3
+    container_name: trackerfin_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: trackerfin
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+  # Backend Node.js (Express + Sequelize + Socket.io)
+  backend:
+    build: ./backend
+    container_name: trackerfin_backend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=password123
+      - DB_NAME=trackerfin
+      - PORT=3000
+      - NODE_ENV=development
+      - FRONTEND_URL=http://localhost:5173
+      - JWT_SECRET=dev_secret_change_in_production
+      - JWT_EXPIRES_IN=7d
+      - M2M_API_KEY=dev_m2m_key_change_in_production
+    depends_on:
+      - db
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+
+  # Frontend React/Vite
+  frontend:
+    build: ./frontend
+    container_name: trackerfin_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:3000/api
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+volumes:
+  pgdata:

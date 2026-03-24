@@ -1,9 +1,8 @@
-// Authentication Service
 import api from './api'
 
 const authService = {
-  register: async (email, password, name) => {
-    const response = await api.post('/auth/register', { email, password, name })
+  register: async (name, email, password, phone) => {
+    const response = await api.post('/auth/register', { name, email, password, phone })
     if (response.data.data.token) {
       localStorage.setItem('token', response.data.data.token)
     }
@@ -23,13 +22,18 @@ const authService = {
   },
 
   getProfile: async () => {
-    const response = await api.get('/users/me')
+    const response = await api.get('/auth/me')
     return response.data.data
   },
 
   updateProfile: async (data) => {
-    const response = await api.put('/users/me', data)
+    const response = await api.put('/users/profile', data)
     return response.data.data
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    const response = await api.put('/users/password', { currentPassword, newPassword })
+    return response.data
   },
 }
 

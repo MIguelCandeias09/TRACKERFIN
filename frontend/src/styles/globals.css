@@ -12,13 +12,13 @@
   --color-success: #10b981;
   --color-warning: #f59e0b;
   --color-error: #ef4444;
-  
+
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 16px;
   --spacing-lg: 24px;
   --spacing-xl: 32px;
-  
+
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -98,18 +98,21 @@ select:focus {
   justify-content: center;
 }
 
-.badge {
-  display: inline-block;
-  padding: 0.25rem 0.75rem;
-  border-radius: 9999px;
-  font-size: 0.875rem;
-  font-weight: 500;
+/* Landing Page Utilities */
+.hero-gradient {
+  background: linear-gradient(135deg, #0a1628 0%, #1a3a52 100%);
 }
 
-.badge-accent {
-  background-color: rgba(0, 180, 216, 0.1);
-  color: var(--color-accent);
-  border: 1px solid var(--color-accent);
+.text-gradient {
+  background: linear-gradient(90deg, #00b4d8, #06b6d4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Logo invert for dark backgrounds */
+.logo-white {
+  filter: brightness(0) invert(1);
 }
 
 /* Loading Animation */
@@ -119,6 +122,31 @@ select:focus {
 
 .animate-spin {
   animation: spin 1s linear infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.animate-pulse-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+/* Toast slide-in */
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
 }
 
 /* Responsive */
