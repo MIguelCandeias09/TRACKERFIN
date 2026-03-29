@@ -89,7 +89,7 @@ function Sessions() {
                     </p>
                     <p className="text-xs text-gray-500 mt-0.5">
                       {session.startTime ? format(new Date(session.startTime), "HH:mm", { locale: pt }) : ''}
-                      {session.Fin && ` · ${session.Fin.name}`}
+                      {session.fin && ` · ${session.fin.name}`}
                     </p>
                   </div>
                 </div>

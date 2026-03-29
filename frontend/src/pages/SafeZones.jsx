@@ -1,272 +1,145 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { FiPlus, FiEdit2, FiTrash2, FiMapPin, FiShield, FiBell } from 'react-icons/fi'
+import { useQuery } from '@tanstack/react-query'
+import { FiMapPin, FiShield, FiInfo, FiChevronRight } from 'react-icons/fi'
 import zoneService from '../services/zoneService'
-import { Modal } from '../components/common/SharedComponents'
-
-const DEFAULT_FORM = {
-  name: '',
-  description: '',
-  coordinates: '',
-  alertsEnabled: true,
-  alertPush: true,
-  alertEmail: false,
-  alertSms: false,
-}
+import ZoneMapEditor from '../components/features/Maps/ZoneMapEditor'
 
 function SafeZones() {
-  const queryClient = useQueryClient()
-  const [showModal, setShowModal] = useState(false)
-  const [editingZone, setEditingZone] = useState(null)
-  const [form, setForm] = useState(DEFAULT_FORM)
+  const [selectedId, setSelectedId] = useState(null)
 
-  const { data: zones = [], isLoading } = useQuery({
-    queryKey: ['zones'],
-    queryFn: zoneService.getAll,
+  // Load pre-defined zone templates (system-defined, read-only, from DB)
+  const { data: templates = [], isLoading } = useQuery({
+    queryKey: ['zone-templates'],
+    queryFn: zoneService.getTemplates,
   })
 
-  const createMutation = useMutation({
-    mutationFn: (data) => zoneService.create(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['zones'] })
-      closeModal()
-    },
-  })
+  const selectedTemplate = templates.find((t) => t.id === selectedId) || null
 
-  const updateMutation = useMutation({
-    mutationFn: ({ id, data }) => zoneService.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['zones'] })
-      closeModal()
-    },
-  })
+  // Templates now come from DB with real IDs — pass directly to map
+  const zonesForMap = templates.map((t) => ({
+    ...t,
+    id: t.id,
+  }))
 
-  const deleteMutation = useMutation({
-    mutationFn: (id) => zoneService.delete(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['zones'] }),
-  })
-
-  const closeModal = () => {
-    setShowModal(false)
-    setEditingZone(null)
-    setForm(DEFAULT_FORM)
-  }
-
-  const openEdit = (zone) => {
-    setEditingZone(zone)
-    setForm({
-      name: zone.name || '',
-      description: zone.description || '',
-      coordinates: zone.coordinates
-        ? JSON.stringify(zone.coordinates.coordinates?.[0] || zone.coordinates, null, 2)
-        : '',
-      alertsEnabled: zone.alertsEnabled ?? true,
-      alertPush: zone.alertPush ?? true,
-      alertEmail: zone.alertEmail ?? false,
-      alertSms: zone.alertSms ?? false,
-    })
-    setShowModal(true)
-  }
-
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    let coordinates
-    try {
-      coordinates = JSON.parse(form.coordinates)
-    } catch {
-      alert('Coordenadas inválidas. Usa formato JSON: [[lng, lat], ...]')
-      return
-    }
-
-    const payload = {
-      name: form.name,
-      description: form.description,
-      coordinates,
-      alertsEnabled: form.alertsEnabled,
-      alertPush: form.alertPush,
-      alertEmail: form.alertEmail,
-      alertSms: form.alertSms,
-    }
-
-    if (editingZone) {
-      updateMutation.mutate({ id: editingZone.id, data: payload })
-    } else {
-      createMutation.mutate(payload)
-    }
-  }
-
-  const isPending = createMutation.isPending || updateMutation.isPending
-  const mutationError = createMutation.error || updateMutation.error
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-4 border-gray-200 border-t-cyan-500 rounded-full animate-spin" />
-      </div>
-    )
-  }
+  const selectedZoneId = selectedId
 
   return (
-    <div>
+    <div className="h-full flex flex-col">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Zonas Seguras</h1>
-          <p className="text-gray-500 text-sm mt-0.5">Define zonas de segurança com geofencing</p>
+          <p className="text-gray-500 text-sm mt-0.5">
+            Zonas de surf definidas ao longo das praias da Costa da Caparica
+          </p>
         </div>
-        <button
-          onClick={() => { setForm(DEFAULT_FORM); setShowModal(true) }}
-          className="flex items-center gap-2 px-4 py-2 bg-cyan-500 text-white rounded-lg text-sm font-medium hover:bg-cyan-600 transition-colors"
-        >
-          <FiPlus size={16} />
-          Nova Zona
-        </button>
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-cyan-50 border border-cyan-200 rounded-lg text-xs text-cyan-700 font-medium">
+          <FiShield size={13} />
+          {templates.length} zonas disponíveis
+        </div>
       </div>
 
-      {/* Zones Grid */}
-      {zones.length === 0 ? (
-        <div className="bg-white rounded-xl border border-gray-100 p-12 text-center">
-          <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <FiShield size={28} className="text-gray-400" />
-          </div>
-          <h3 className="font-semibold text-gray-900 mb-1">Sem zonas de segurança</h3>
-          <p className="text-sm text-gray-500 mb-4">Cria a tua primeira zona para receber alertas de geofencing.</p>
-          <button
-            onClick={() => setShowModal(true)}
-            className="px-4 py-2 bg-cyan-500 text-white rounded-lg text-sm font-medium hover:bg-cyan-600 transition-colors"
-          >
-            Criar Zona
-          </button>
+      {/* Info banner */}
+      <div className="flex items-start gap-2.5 px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl mb-4 text-xs text-blue-700">
+        <FiInfo size={14} className="mt-0.5 flex-shrink-0 text-blue-500" />
+        <p>
+          As zonas seguras são definidas pela TrackerFin e cobrem as principais praias de surf.
+          Quando inicias uma sessão, podes associar-te a uma zona — receberás alertas se saíres dos seus limites.
+        </p>
+      </div>
+
+      {/* Main layout: Map + Sidebar */}
+      <div className="flex-1 flex gap-4 min-h-0">
+        {/* Map */}
+        <div className="flex-1 min-w-0">
+          <ZoneMapEditor
+            zones={zonesForMap}
+            templates={[]}
+            selectedZoneId={selectedZoneId}
+            showTemplates={false}
+            drawMode={false}
+            onZoneClick={(id) => setSelectedId(id === selectedId ? null : id)}
+            className="h-full min-h-[500px]"
+          />
         </div>
-      ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {zones.map((zone) => (
-            <div key={zone.id} className="bg-white rounded-xl border border-gray-100 p-5 hover:shadow-md transition-shadow">
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-cyan-50 rounded-lg flex items-center justify-center">
-                    <FiMapPin size={18} className="text-cyan-500" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-gray-900">{zone.name}</h3>
-                    {zone.description && (
-                      <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">{zone.description}</p>
-                    )}
-                  </div>
+
+        {/* Sidebar: zone list */}
+        <div className="w-72 flex-shrink-0 flex flex-col min-h-0 gap-3">
+          <div className="bg-white rounded-xl border border-gray-200 flex-1 flex flex-col min-h-0">
+            <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
+              <h3 className="text-sm font-bold text-gray-900">Praias da Costa da Caparica</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Clica para ver no mapa</p>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
+              {isLoading ? (
+                <div className="p-6 text-center">
+                  <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                  <p className="text-xs text-gray-400">A carregar zonas...</p>
+                </div>
+              ) : templates.length === 0 ? (
+                <div className="p-6 text-center">
+                  <FiShield size={24} className="text-gray-300 mx-auto mb-2" />
+                  <p className="text-sm text-gray-500">Sem zonas disponíveis</p>
+                </div>
+              ) : (
+                templates.map((template, i) => {
+                  const isSelected = selectedId === template.id
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => setSelectedId(isSelected ? null : template.id)}
+                      className={`w-full text-left px-4 py-3 transition-colors flex items-center gap-3 ${
+                        isSelected
+                          ? 'bg-cyan-50 border-l-[3px] border-l-cyan-500'
+                          : 'hover:bg-gray-50 border-l-[3px] border-l-transparent'
+                      }`}
+                    >
+                      <FiMapPin
+                        size={14}
+                        className={`flex-shrink-0 ${isSelected ? 'text-cyan-500' : 'text-gray-300'}`}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className={`text-sm font-medium truncate ${isSelected ? 'text-cyan-800' : 'text-gray-900'}`}>
+                          {template.name}
+                        </p>
+                        <p className="text-xs text-gray-400 truncate mt-0.5 leading-relaxed">
+                          {template.description}
+                        </p>
+                      </div>
+                      <FiChevronRight
+                        size={13}
+                        className={`flex-shrink-0 transition-transform ${isSelected ? 'text-cyan-400 rotate-90' : 'text-gray-300'}`}
+                      />
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Selected zone detail card */}
+          {selectedTemplate && (
+            <div className="bg-white rounded-xl border border-cyan-200 p-4 flex-shrink-0">
+              <div className="flex items-start gap-2 mb-2">
+                <div className="w-7 h-7 bg-cyan-100 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <FiMapPin size={13} className="text-cyan-600" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-gray-900 leading-tight">{selectedTemplate.name}</p>
+                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">{selectedTemplate.description}</p>
                 </div>
               </div>
-
-              <div className="flex items-center gap-3 mb-4">
-                {zone.alertsEnabled && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full">
-                    <FiBell size={10} /> Alertas
-                  </span>
-                )}
-                {zone.coordinates?.coordinates?.[0] && (
-                  <span className="text-xs text-gray-400">
-                    {zone.coordinates.coordinates[0].length} vértices
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1 pt-3 border-t border-gray-100">
-                <button
-                  onClick={() => openEdit(zone)}
-                  className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 rounded-md transition-colors"
-                >
-                  <FiEdit2 size={12} /> Editar
-                </button>
-                <button
-                  onClick={() => {
-                    if (confirm(`Eliminar zona "${zone.name}"?`)) deleteMutation.mutate(zone.id)
-                  }}
-                  className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-50 rounded-md transition-colors"
-                >
-                  <FiTrash2 size={12} /> Eliminar
-                </button>
+              <div className="flex items-center gap-2 pt-2 border-t border-gray-100 mt-2">
+                <span className="w-2 h-2 bg-cyan-400 rounded-full" />
+                <span className="text-xs text-gray-500">
+                  {selectedTemplate.coordinates?.length || 4} vértices · Geofencing ativo
+                </span>
               </div>
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* Create/Edit Modal */}
-      <Modal isOpen={showModal} onClose={closeModal} title={editingZone ? 'Editar Zona' : 'Nova Zona Segura'}>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nome</label>
-            <input
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="Praia da Costa da Caparica"
-              required
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Descrição (opcional)</label>
-            <input
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Zona de surf principal"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Coordenadas (polígono JSON)
-            </label>
-            <textarea
-              value={form.coordinates}
-              onChange={(e) => setForm((f) => ({ ...f, coordinates: e.target.value }))}
-              placeholder={'[[-9.23, 38.64], [-9.22, 38.64], [-9.22, 38.63], [-9.23, 38.63]]'}
-              rows={4}
-              required
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500"
-            />
-            <p className="text-xs text-gray-400 mt-1">Array de [longitude, latitude]. O polígono é fechado automaticamente.</p>
-          </div>
-
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={form.alertsEnabled}
-                onChange={(e) => setForm((f) => ({ ...f, alertsEnabled: e.target.checked }))}
-                className="w-4 h-4 accent-cyan-500"
-              />
-              <span className="text-gray-700">Alertas ativados</span>
-            </label>
-            {form.alertsEnabled && (
-              <div className="ml-6 space-y-1">
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={form.alertPush} onChange={(e) => setForm((f) => ({ ...f, alertPush: e.target.checked }))} className="w-3.5 h-3.5 accent-cyan-500" />
-                  <span className="text-gray-600">Push</span>
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={form.alertEmail} onChange={(e) => setForm((f) => ({ ...f, alertEmail: e.target.checked }))} className="w-3.5 h-3.5 accent-cyan-500" />
-                  <span className="text-gray-600">Email</span>
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={form.alertSms} onChange={(e) => setForm((f) => ({ ...f, alertSms: e.target.checked }))} className="w-3.5 h-3.5 accent-cyan-500" />
-                  <span className="text-gray-600">SMS</span>
-                </label>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-2.5 bg-cyan-500 text-white rounded-lg text-sm font-semibold hover:bg-cyan-600 disabled:opacity-50 transition-colors"
-          >
-            {isPending ? 'A guardar...' : editingZone ? 'Atualizar' : 'Criar Zona'}
-          </button>
-          {mutationError && (
-            <p className="text-sm text-red-600">{mutationError?.response?.data?.message || 'Erro ao guardar.'}</p>
           )}
-        </form>
-      </Modal>
+        </div>
+      </div>
     </div>
   )
 }

@@ -16,6 +16,8 @@ import finRoutes from './routes/fins.js'
 import sessionRoutes from './routes/sessions.js'
 import trackingRoutes from './routes/tracking.js'
 import zoneRoutes from './routes/zones.js'
+import adminRoutes from './routes/admin.js'
+import { seedGlobalZones } from './data/seedZones.js'
 
 dotenv.config()
 
@@ -54,6 +56,7 @@ app.use('/api/fins', finRoutes)
 app.use('/api/sessions', sessionRoutes)
 app.use('/api/m2m/tracking', trackingRoutes)
 app.use('/api/zones', zoneRoutes)
+app.use('/api/admin', adminRoutes)
 
 // Error handling (must be last)
 app.use(errorHandler)
@@ -86,6 +89,7 @@ io.on('connection', (socket) => {
 // Start server
 const start = async () => {
   await connectDB()
+  await seedGlobalZones()
   server.listen(PORT, () => {
     console.log(`✅ Server running on port ${PORT}`)
     console.log(`📍 Environment: ${process.env.NODE_ENV}`)

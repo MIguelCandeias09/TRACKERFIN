@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { createZone, getMyZones, getZone, updateZone, deleteZone } from '../controllers/zoneController.js'
+import { getTemplates, createZone, getMyZones, getZone, updateZone, deleteZone } from '../controllers/zoneController.js'
 import { authenticate } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 
@@ -18,6 +18,7 @@ const createZoneSchema = z.object({
   alertSms: z.boolean().optional(),
 })
 
+router.get('/templates', authenticate, getTemplates)
 router.get('/', authenticate, getMyZones)
 router.get('/:id', authenticate, getZone)
 router.post('/', authenticate, validate(createZoneSchema), createZone)

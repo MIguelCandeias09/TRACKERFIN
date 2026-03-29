@@ -37,7 +37,9 @@ function Login() {
         <div className="bg-white rounded-2xl shadow-2xl p-8">
           {/* Logo */}
           <div className="text-center mb-8">
-            <img src="/logo.png" alt="TrackerFin" className="w-14 h-14 object-contain mx-auto mb-3" />
+            <div className="w-16 h-16 bg-[#0a1628] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md">
+              <img src="/logo.png" alt="TrackerFin" className="w-10 h-10 object-contain logo-white" />
+            </div>
             <h1 className="text-2xl font-bold text-gray-900">Bem-vindo de volta</h1>
             <p className="text-gray-500 text-sm mt-1">Entra na tua conta TrackerFin</p>
           </div>

@@ -31,7 +31,7 @@ function LandingPage() {
       <nav className="bg-[#0a1628] px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2">
-            <img src="/logo.png" alt="TrackerFin" className="w-8 h-8 object-contain logo-white" />
+            <img src="/logo.png" alt="TrackerFin" className="w-10 h-10 object-contain logo-white" />
             <span className="text-white font-bold text-lg">TrackerFin</span>
           </Link>
           <div className="flex items-center gap-3">

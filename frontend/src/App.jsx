@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
 import useAuthStore from './stores/useAuthStore'
+import ErrorBoundary from './components/common/ErrorBoundary'
 
 // Layouts
 import MainLayout from './components/layouts/MainLayout'
@@ -20,6 +21,7 @@ import SafeZones from './pages/SafeZones'
 import Fins from './pages/Fins'
 import Profile from './pages/Profile'
 import AdminDashboard from './pages/AdminDashboard'
+import Statistics from './pages/Statistics'
 
 function App() {
   const loadUser = useAuthStore((s) => s.loadUser)
@@ -29,6 +31,7 @@ function App() {
   }, [loadUser])
 
   return (
+    <ErrorBoundary>
     <Router>
       <Routes>
         {/* Public Routes */}
@@ -49,6 +52,7 @@ function App() {
           <Route path="/sessions/:id" element={<SessionDetail />} />
           <Route path="/zones" element={<SafeZones />} />
           <Route path="/fins" element={<Fins />} />
+          <Route path="/statistics" element={<Statistics />} />
           <Route path="/profile" element={<Profile />} />
           <Route
             path="/admin"
@@ -61,6 +65,7 @@ function App() {
         </Route>
       </Routes>
     </Router>
+    </ErrorBoundary>
   )
 }
 

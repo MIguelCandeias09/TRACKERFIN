@@ -1,17 +1,40 @@
-import { useParams, Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { FiArrowLeft, FiClock, FiNavigation, FiZap, FiTarget, FiAlertTriangle } from 'react-icons/fi'
+import { useState, useRef, useEffect } from 'react'
+import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  FiArrowLeft, FiClock, FiNavigation, FiZap, FiTarget,
+  FiAlertTriangle, FiMoreVertical, FiShare2, FiTrash2,
+  FiThermometer, FiWind, FiDroplet,
+} from 'react-icons/fi'
 import sessionService from '../services/sessionService'
+import SessionRouteMap from '../components/features/Maps/SessionRouteMap'
+import SpeedChart from '../components/features/Charts/SpeedChart'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 
 function SessionDetail() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const menuRef = useRef(null)
 
   const { data: session, isLoading, error } = useQuery({
     queryKey: ['session', id],
     queryFn: () => sessionService.getById(id),
   })
+
+  // Close menu when clicking outside
+  useEffect(() => {
+    const handler = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
 
   const formatDuration = (start, end) => {
     if (!start || !end) return '—'
@@ -20,6 +43,36 @@ function SessionDetail() {
     const hrs = Math.floor(mins / 60)
     const rem = mins % 60
     return hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`
+  }
+
+  const handleShare = async () => {
+    setMenuOpen(false)
+    const text = session
+      ? `TrackerFin — Sessão de surf ${format(new Date(session.startTime), "dd/MM/yyyy", { locale: pt })}\n` +
+        `Duração: ${formatDuration(session.startTime, session.endTime)}\n` +
+        `Distância: ${session.totalDistance ? (session.totalDistance / 1000).toFixed(2) + ' km' : '—'}\n` +
+        `Vel. máx: ${session.maxSpeed ? session.maxSpeed.toFixed(1) + ' km/h' : '—'}`
+      : ''
+    if (navigator.share) {
+      await navigator.share({ title: 'TrackerFin', text }).catch(() => {})
+    } else {
+      await navigator.clipboard.writeText(text)
+      alert('Resultados copiados para a área de transferência!')
+    }
+  }
+
+  const handleDelete = async () => {
+    setMenuOpen(false)
+    if (!window.confirm('Tens a certeza que queres eliminar esta sessão? Esta ação é irreversível.')) return
+    setDeleting(true)
+    try {
+      await sessionService.delete(id)
+      queryClient.invalidateQueries({ queryKey: ['sessions'] })
+      navigate('/sessions')
+    } catch {
+      alert('Erro ao eliminar sessão.')
+      setDeleting(false)
+    }
   }
 
   if (isLoading) {
@@ -65,18 +118,18 @@ function SessionDetail() {
     },
     {
       label: 'Ondas',
-      value: session.wavesCaught ?? '—',
+      value: session.wavesCaught ?? '0',
       icon: FiTarget,
       color: 'text-violet-500',
       bg: 'bg-violet-50',
     },
   ]
 
-  const trackingPoints = session.TrackingPoints || []
-  const alerts = session.Alerts || []
+  const trackingPoints = session.trackingPoints || []
+  const alerts = session.alerts || []
 
   return (
-    <div>
+    <div className="animate-fadeInUp">
       {/* Back + Header */}
       <div className="mb-6">
         <Link to="/sessions" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 mb-3 transition-colors">
@@ -92,16 +145,54 @@ function SessionDetail() {
             <p className="text-gray-500 text-sm mt-0.5">
               {session.startTime ? format(new Date(session.startTime), "HH:mm", { locale: pt }) : ''}
               {session.endTime ? ` — ${format(new Date(session.endTime), "HH:mm", { locale: pt })}` : ' — em progresso'}
-              {session.Fin && ` · Quilha: ${session.Fin.name}`}
+              {session.fin && ` · Quilha: ${session.fin.name}`}
             </p>
           </div>
-          <span className={`self-start px-3 py-1 text-xs font-semibold rounded-full ${
-            session.status === 'active'
-              ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
-              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-          }`}>
-            {session.status === 'active' ? 'Ativa' : 'Concluída'}
-          </span>
+
+          {/* Status badge + actions menu */}
+          <div className="flex items-center gap-2 self-start">
+            <span className={`px-3 py-1 text-xs font-semibold rounded-full ${
+              session.status === 'active'
+                ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }`}>
+              {session.status === 'active' ? 'Ativa' : 'Concluída'}
+            </span>
+
+            {/* ⋮ menu */}
+            <div className="relative" ref={menuRef}>
+              <button
+                onClick={() => setMenuOpen((o) => !o)}
+                disabled={deleting}
+                className="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:text-gray-700 hover:border-gray-300 hover:bg-gray-50 transition-all disabled:opacity-50"
+              >
+                {deleting
+                  ? <div className="w-3.5 h-3.5 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+                  : <FiMoreVertical size={15} />
+                }
+              </button>
+
+              {menuOpen && (
+                <div className="absolute right-0 top-full mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
+                  <button
+                    onClick={handleShare}
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                  >
+                    <FiShare2 size={14} className="text-gray-400" />
+                    Partilhar
+                  </button>
+                  <div className="border-t border-gray-100" />
+                  <button
+                    onClick={handleDelete}
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors"
+                  >
+                    <FiTrash2 size={14} />
+                    Eliminar sessão
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -120,47 +211,60 @@ function SessionDetail() {
         ))}
       </div>
 
-      {/* Map placeholder */}
+      {/* Weather conditions during session */}
+      {(session.weatherTemp != null || session.weatherWaveHeight != null || session.weatherWindSpeed != null) && (
+        <div className="bg-white rounded-xl border border-gray-100 p-4 mb-6">
+          <h2 className="text-sm font-semibold text-gray-900 mb-3">Condições durante a sessão</h2>
+          <div className="grid grid-cols-3 gap-3">
+            {session.weatherTemp != null && (
+              <div className="flex items-center gap-2.5 bg-orange-50 rounded-lg px-3 py-2.5">
+                <FiThermometer size={18} className="text-orange-400 flex-shrink-0" />
+                <div>
+                  <p className="text-lg font-bold text-gray-900 leading-none">{Math.round(session.weatherTemp)}°C</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Temperatura</p>
+                </div>
+              </div>
+            )}
+            {session.weatherWindSpeed != null && (
+              <div className="flex items-center gap-2.5 bg-sky-50 rounded-lg px-3 py-2.5">
+                <FiWind size={18} className="text-sky-400 flex-shrink-0" />
+                <div>
+                  <p className="text-lg font-bold text-gray-900 leading-none">{Math.round(session.weatherWindSpeed)} km/h</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Vento</p>
+                </div>
+              </div>
+            )}
+            {session.weatherWaveHeight != null && (
+              <div className="flex items-center gap-2.5 bg-cyan-50 rounded-lg px-3 py-2.5">
+                <FiDroplet size={18} className="text-cyan-500 flex-shrink-0" />
+                <div>
+                  <p className="text-lg font-bold text-gray-900 leading-none">{session.weatherWaveHeight.toFixed(1)} m</p>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Ondas{session.weatherSwellHeight != null ? ` · total ${session.weatherSwellHeight.toFixed(1)}m` : ''}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* GPS Route Map */}
       <div className="bg-white rounded-xl border border-gray-100 p-4 mb-6">
         <h2 className="text-sm font-semibold text-gray-900 mb-3">Percurso GPS</h2>
-        {trackingPoints.length > 0 ? (
-          <div className="h-80 bg-gray-100 rounded-lg flex items-center justify-center">
-            <div className="text-center">
-              <FiNavigation size={32} className="text-gray-300 mx-auto mb-2" />
-              <p className="text-sm text-gray-500">{trackingPoints.length} pontos registados</p>
-              <p className="text-xs text-gray-400 mt-1">Mapa disponível quando Mapbox estiver configurado</p>
-            </div>
-          </div>
-        ) : (
-          <div className="h-40 bg-gray-50 rounded-lg flex items-center justify-center">
-            <p className="text-sm text-gray-400">Sem dados GPS registados nesta sessão.</p>
-          </div>
-        )}
+        <SessionRouteMap
+          trackingPoints={trackingPoints}
+          alerts={alerts}
+          safeZone={session.safeZone}
+          className="h-80"
+        />
       </div>
 
-      {/* Speed chart placeholder */}
+      {/* Speed Chart */}
       {trackingPoints.length > 0 && (
         <div className="bg-white rounded-xl border border-gray-100 p-4 mb-6">
           <h2 className="text-sm font-semibold text-gray-900 mb-3">Velocidade ao longo do tempo</h2>
-          <div className="h-48 flex items-end gap-px px-2">
-            {trackingPoints.slice(0, 60).map((point, i) => {
-              const speed = point.speed || 0
-              const maxS = Math.max(...trackingPoints.map((p) => p.speed || 0), 1)
-              const heightPct = (speed / maxS) * 100
-              return (
-                <div
-                  key={point.id || i}
-                  className="flex-1 bg-cyan-400 rounded-t-sm min-w-[2px] transition-all hover:bg-cyan-500"
-                  style={{ height: `${Math.max(heightPct, 2)}%` }}
-                  title={`${speed.toFixed(1)} km/h`}
-                />
-              )
-            })}
-          </div>
-          <div className="flex justify-between mt-2 text-xs text-gray-400 px-2">
-            <span>Início</span>
-            <span>Fim</span>
-          </div>
+          <SpeedChart trackingPoints={trackingPoints} className="h-48" />
         </div>
       )}
 

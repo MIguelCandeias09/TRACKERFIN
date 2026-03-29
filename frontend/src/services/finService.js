@@ -3,7 +3,7 @@ import api from './api'
 const finService = {
   getMyFins: async () => {
     const response = await api.get('/fins')
-    return response.data.data
+    return response.data.data.fins || []
   },
 
   registerFin: async (finUid, name) => {

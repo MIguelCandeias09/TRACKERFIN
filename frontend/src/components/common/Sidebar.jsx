@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { FiHome, FiActivity, FiMapPin, FiUser, FiLogOut, FiSettings, FiCrosshair } from 'react-icons/fi'
+import { FiHome, FiActivity, FiMapPin, FiUser, FiLogOut, FiSettings, FiCrosshair, FiBarChart2 } from 'react-icons/fi'
 import useAuthStore from '../../stores/useAuthStore'
 import useUIStore from '../../stores/useUIStore'
 
@@ -7,6 +7,7 @@ const NAV_ITEMS = {
   user: [
     { path: '/dashboard', label: 'Dashboard', icon: FiHome },
     { path: '/sessions', label: 'Sessões', icon: FiActivity },
+    { path: '/statistics', label: 'Estatísticas', icon: FiBarChart2 },
     { path: '/zones', label: 'Zonas Seguras', icon: FiMapPin },
     { path: '/fins', label: 'Quilhas', icon: FiCrosshair },
     { path: '/profile', label: 'Perfil', icon: FiUser },
@@ -20,9 +21,6 @@ const NAV_ITEMS = {
   ],
   admin: [
     { path: '/dashboard', label: 'Dashboard', icon: FiHome },
-    { path: '/sessions', label: 'Sessões', icon: FiActivity },
-    { path: '/zones', label: 'Zonas Seguras', icon: FiMapPin },
-    { path: '/fins', label: 'Quilhas', icon: FiCrosshair },
     { path: '/admin', label: 'Administração', icon: FiSettings },
     { path: '/profile', label: 'Perfil', icon: FiUser },
   ],

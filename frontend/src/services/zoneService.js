@@ -8,9 +8,14 @@ const zoneService = {
     return response.data.data
   },
 
+  getTemplates: async () => {
+    const response = await api.get('/zones/templates')
+    return response.data.data.templates || []
+  },
+
   getAll: async () => {
     const response = await api.get('/zones')
-    return response.data.data
+    return response.data.data.zones || []
   },
 
   getById: async (id) => {

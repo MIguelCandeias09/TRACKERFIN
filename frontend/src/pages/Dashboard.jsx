@@ -1,55 +1,224 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { FiPlay, FiSquare, FiActivity, FiNavigation, FiZap, FiClock, FiChevronRight, FiCrosshair } from 'react-icons/fi'
+import { FiPlay, FiSquare, FiActivity, FiNavigation, FiZap, FiClock, FiChevronRight, FiCrosshair, FiWind, FiDroplet, FiThermometer, FiRefreshCw, FiUsers, FiShield, FiAlertTriangle, FiSettings } from 'react-icons/fi'
 import useAuthStore from '../stores/useAuthStore'
 import useSessionStore from '../stores/useSessionStore'
-import useSocketStore from '../stores/useSocketStore'
 import sessionService from '../services/sessionService'
 import finService from '../services/finService'
-import socketService from '../services/socketService'
+import zoneService from '../services/zoneService'
 import { Modal } from '../components/common/SharedComponents'
+import LiveTrackingMiniMap from '../components/features/Maps/LiveTrackingMiniMap'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
+
+// ---------------------------------------------------------------------------
+// Shared IPMA weather query (Costa da Caparica — Lisboa costa + Almada)
+// ---------------------------------------------------------------------------
+const WIND_CLASS_LABEL = { 1: 'Fraco', 2: 'Moderado', 3: 'Forte', 4: 'Muito Forte' }
+const WIND_CLASS_KMH   = { 1: 10, 2: 25, 3: 50, 4: 75 }
+
+const IPMA_WEATHER_QUERY = {
+  queryKey: ['weather-caparica'],
+  staleTime: 10 * 60 * 1000,
+  queryFn: async () => {
+    const [seaData, cityData] = await Promise.all([
+      fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day0.json').then(r => r.json()),
+      fetch('https://api.ipma.pt/open-data/forecast/meteorology/cities/daily/1110600.json').then(r => r.json()),
+    ])
+    // Lisboa, costa (globalIdLocal 1111026) — closest forecast point to Costa da Caparica
+    const sea   = seaData.data?.find(d => d.globalIdLocal === 1111026)
+    const today = cityData.data?.[0]
+    return {
+      tMin:           today ? parseFloat(today.tMin) : null,
+      tMax:           today ? parseFloat(today.tMax) : null,
+      windSpeedLabel: WIND_CLASS_LABEL[today?.classWindSpeed] ?? null,
+      windSpeedKmh:   WIND_CLASS_KMH[today?.classWindSpeed]   ?? null,
+      windDir:        today?.predWindDir ?? null,
+      waveMin:        sea ? parseFloat(sea.waveHighMin) : null,
+      waveMax:        sea ? parseFloat(sea.waveHighMax) : null,
+      totalSea:       sea ? (parseFloat(sea.totalSeaMin) + parseFloat(sea.totalSeaMax)) / 2 : null,
+      sst:            sea ? (parseFloat(sea.sstMin) + parseFloat(sea.sstMax)) / 2 : null,
+      waveDir:        sea?.predWaveDir   ?? null,
+    }
+  },
+}
+
+// ---------------------------------------------------------------------------
+// Admin-specific dashboard overview
+// ---------------------------------------------------------------------------
+function AdminDashboardOverview() {
+  const { data: stats, isLoading } = useQuery({
+    queryKey: ['admin-stats'],
+    queryFn: async () => {
+      const api = (await import('../services/api')).default
+      const res = await api.get('/admin/stats')
+      return res.data.data
+    },
+    refetchInterval: 30_000,
+  })
+
+  const { data: weather, isLoading: weatherLoading } = useQuery(IPMA_WEATHER_QUERY)
+
+  const statCards = [
+    { label: 'Sessões ativas agora', value: stats?.activeSessions ?? '—', icon: FiActivity, color: 'text-cyan-500', bg: 'bg-cyan-50', pulse: true },
+    { label: 'Sessões hoje', value: stats?.sessionsToday ?? '—', icon: FiClock, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { label: 'Utilizadores ativos', value: stats?.totalUsers ?? '—', icon: FiUsers, color: 'text-violet-500', bg: 'bg-violet-50' },
+    { label: 'Quilhas registadas', value: stats?.totalFins ?? '—', icon: FiCrosshair, color: 'text-amber-500', bg: 'bg-amber-50' },
+    { label: 'Alertas hoje', value: stats?.alertsToday ?? '—', icon: FiAlertTriangle, color: 'text-red-500', bg: 'bg-red-50' },
+  ]
+
+  return (
+    <div className="animate-fadeInUp">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">
+            Painel Global
+          </h1>
+          <p className="text-gray-500 text-sm mt-0.5">Visão geral do sistema TrackerFin em tempo real</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 border border-violet-200 text-violet-700 text-xs font-semibold rounded-lg">
+            <FiShield size={13} />
+            Administrador
+          </span>
+          <Link
+            to="/admin"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-lg hover:bg-gray-700 transition-colors"
+          >
+            <FiSettings size={13} />
+            Painel Admin
+          </Link>
+        </div>
+      </div>
+
+      {/* Global Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+        {statCards.map(({ label, value, icon: Icon, color, bg, pulse }) => (
+          <div key={label} className="bg-white rounded-xl border border-gray-100 p-4 hover:shadow-sm transition-shadow">
+            <div className="flex items-center gap-2 mb-2">
+              <div className={`w-8 h-8 ${bg} rounded-lg flex items-center justify-center relative`}>
+                <Icon size={16} className={color} />
+                {pulse && value > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-cyan-500 rounded-full animate-pulse" />
+                )}
+              </div>
+            </div>
+            {isLoading ? (
+              <div className="h-7 bg-gray-100 rounded animate-pulse mb-1" />
+            ) : (
+              <p className="text-2xl font-bold text-gray-900">{value}</p>
+            )}
+            <p className="text-xs text-gray-500 mt-0.5">{label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Weather Card */}
+      <div className="bg-white rounded-xl border border-gray-100 p-4 mb-6">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900">Condições do Mar</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Costa da Caparica · agora</p>
+          </div>
+          {weatherLoading && <FiRefreshCw size={13} className="text-gray-300 animate-spin" />}
+        </div>
+        {weatherLoading ? (
+          <div className="flex gap-4">{[1,2,3].map(i => <div key={i} className="flex-1 h-14 bg-gray-100 rounded-lg animate-pulse" />)}</div>
+        ) : weather ? (
+          <div className="grid grid-cols-3 gap-3">
+            <div className="flex items-center gap-2.5 bg-orange-50 rounded-lg px-3 py-2.5">
+              <FiThermometer size={18} className="text-orange-400 flex-shrink-0" />
+              <div>
+                <p className="text-lg font-bold text-gray-900 leading-none">{weather.tMax != null ? `${Math.round(weather.tMax)}°C` : '—'}</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Temp. ar{weather.sst != null ? ` · Água ${weather.sst.toFixed(1)}°C` : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 bg-sky-50 rounded-lg px-3 py-2.5">
+              <FiWind size={18} className="text-sky-400 flex-shrink-0" />
+              <div>
+                <p className="text-lg font-bold text-gray-900 leading-none">{weather.windSpeedLabel ?? '—'}</p>
+                <p className="text-xs text-gray-400 mt-0.5">Vento {weather.windDir ?? ''}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 bg-cyan-50 rounded-lg px-3 py-2.5">
+              <FiDroplet size={18} className="text-cyan-500 flex-shrink-0" />
+              <div>
+                <p className="text-lg font-bold text-gray-900 leading-none">
+                  {weather.waveMin != null ? `${weather.waveMin}–${weather.waveMax}m` : '—'}
+                </p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Ondas{weather.waveDir ? ` · ${weather.waveDir}` : ''}{weather.totalSea != null ? ` · total ${weather.totalSea.toFixed(1)}m` : ''}
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-400">Não foi possível carregar as condições.</p>
+        )}
+      </div>
+
+      {/* Quick access */}
+      <div className="bg-white rounded-xl border border-gray-100 p-4">
+        <h2 className="text-sm font-semibold text-gray-900 mb-3">Acesso Rápido</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { to: '/admin', label: 'Utilizadores', icon: FiUsers, color: 'text-violet-500', bg: 'bg-violet-50' },
+            { to: '/admin', label: 'Quilhas', icon: FiCrosshair, color: 'text-amber-500', bg: 'bg-amber-50' },
+            { to: '/admin', label: 'SafeZones', icon: FiNavigation, color: 'text-cyan-500', bg: 'bg-cyan-50' },
+            { to: '/admin', label: 'Alertas', icon: FiAlertTriangle, color: 'text-red-500', bg: 'bg-red-50' },
+          ].map(({ to, label, icon: Icon, color, bg }) => (
+            <Link
+              key={label}
+              to={to}
+              className="flex flex-col items-center gap-2 p-3 rounded-xl border border-gray-100 hover:border-gray-200 hover:shadow-sm transition-all text-center"
+            >
+              <div className={`w-9 h-9 ${bg} rounded-lg flex items-center justify-center`}>
+                <Icon size={18} className={color} />
+              </div>
+              <span className="text-xs font-medium text-gray-700">{label}</span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function Dashboard() {
   const queryClient = useQueryClient()
   const { user } = useAuthStore()
-  const { activeSession, setActiveSession, clearActiveSession } = useSessionStore()
-  const { joinSession, leaveSession } = useSocketStore()
+
+  // Admin sees a completely different overview
+  if (user?.role === 'admin') return <AdminDashboardOverview user={user} />
+
+  const { activeSession, setActiveSession, clearActiveSession, livePosition, trailCoords } = useSessionStore()
   const [startModal, setStartModal] = useState(false)
   const [selectedFin, setSelectedFin] = useState('')
-  const [livePosition, setLivePosition] = useState(null)
+  const [selectedZone, setSelectedZone] = useState('')
 
-  // Join/leave socket room for active session and listen for GPS updates
+  // Load active session from backend on mount (survives page refresh)
   useEffect(() => {
-    if (!activeSession?.id) {
-      setLivePosition(null)
-      return
-    }
-
-    joinSession(activeSession.id)
-
-    const unsub = socketService.onTrackingUpdate((data) => {
-      if (data.sessionId === activeSession.id) {
-        setLivePosition({
-          lat: data.latitude,
-          lng: data.longitude,
-          speed: data.speed,
-          time: data.recordedAt,
-        })
+    if (activeSession) return // already have one
+    sessionService.getAll({ status: 'active', limit: 1 }).then((sessions) => {
+      if (sessions.length > 0) {
+        setActiveSession(sessions[0])
       }
-    })
+    }).catch(() => {}) // ignore errors silently
+  }, [])
 
-    return () => {
-      leaveSession(activeSession.id)
-      unsub?.()
-    }
-  }, [activeSession?.id])
 
   const { data: fins = [] } = useQuery({
     queryKey: ['fins'],
     queryFn: finService.getMyFins,
+  })
+
+  const { data: zones = [] } = useQuery({
+    queryKey: ['zones'],
+    queryFn: zoneService.getAll,
   })
 
   const { data: sessions = [] } = useQuery({
@@ -77,7 +246,10 @@ function Dashboard() {
   const handleStartSession = (e) => {
     e.preventDefault()
     if (!selectedFin) return
-    startMutation.mutate({ finId: parseInt(selectedFin) })
+    startMutation.mutate({
+      finId: parseInt(selectedFin),
+      safeZoneId: selectedZone ? parseInt(selectedZone) : undefined,
+    })
   }
 
   // Calculate stats from recent sessions
@@ -85,6 +257,9 @@ function Dashboard() {
   const totalDistance = sessions.reduce((sum, s) => sum + (s.totalDistance || 0), 0)
   const maxSpeed = sessions.reduce((max, s) => Math.max(max, s.maxSpeed || 0), 0)
   const totalWaves = sessions.reduce((sum, s) => sum + (s.wavesCaught || 0), 0)
+
+  // Weather — IPMA · Costa da Caparica (Lisboa costa + Almada)
+  const { data: weather, isLoading: weatherLoading } = useQuery(IPMA_WEATHER_QUERY)
 
   const stats = [
     { label: 'Sessões', value: totalSessions, icon: FiActivity, color: 'text-cyan-500', bg: 'bg-cyan-50' },
@@ -94,7 +269,8 @@ function Dashboard() {
   ]
 
   return (
-    <div>
+    <>
+    <div className="animate-fadeInUp">
       {/* Welcome + Start Session */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
@@ -132,8 +308,8 @@ function Dashboard() {
             <div>
               <p className="text-sm font-semibold text-cyan-800">Sessão em direto</p>
               <p className="text-xs text-cyan-600">
-                Quilha: {activeSession.Fin?.name || `#${activeSession.finId}`}
-                {activeSession.SafeZone && ` · Zona: ${activeSession.SafeZone.name}`}
+                Quilha: {activeSession.fin?.name || `#${activeSession.finId}`}
+                {activeSession.safeZone && ` · Zona: ${activeSession.safeZone.name}`}
               </p>
             </div>
           </div>
@@ -151,6 +327,80 @@ function Dashboard() {
           </div>
         </div>
       )}
+
+      {/* Live Tracking Map (when session is active) */}
+      {activeSession && livePosition && (
+        <div className="mb-6">
+          <LiveTrackingMiniMap
+            latitude={livePosition.lat}
+            longitude={livePosition.lng}
+            speed={livePosition.speed}
+            safeZone={activeSession.safeZone}
+            initialTrail={trailCoords}
+            className="h-64"
+          />
+        </div>
+      )}
+
+      {/* Weather Card */}
+      <div className="mb-6 bg-white rounded-xl border border-gray-100 p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900">Condições do Mar</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Costa da Caparica · agora</p>
+          </div>
+          {weatherLoading && <FiRefreshCw size={13} className="text-gray-300 animate-spin" />}
+        </div>
+
+        {weatherLoading ? (
+          <div className="flex gap-4">
+            {[1,2,3].map(i => (
+              <div key={i} className="flex-1 h-14 bg-gray-100 rounded-lg animate-pulse" />
+            ))}
+          </div>
+        ) : weather ? (
+          <div className="grid grid-cols-3 gap-3">
+            {/* Temperature */}
+            <div className="flex items-center gap-2.5 bg-orange-50 rounded-lg px-3 py-2.5">
+              <FiThermometer size={18} className="text-orange-400 flex-shrink-0" />
+              <div>
+                <p className="text-lg font-bold text-gray-900 leading-none">
+                  {weather.tMax != null ? `${Math.round(weather.tMax)}°C` : '—'}
+                </p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Temp. ar{weather.sst != null ? ` · Água ${weather.sst.toFixed(1)}°C` : ''}
+                </p>
+              </div>
+            </div>
+
+            {/* Wind */}
+            <div className="flex items-center gap-2.5 bg-sky-50 rounded-lg px-3 py-2.5">
+              <FiWind size={18} className="text-sky-400 flex-shrink-0" />
+              <div>
+                <p className="text-lg font-bold text-gray-900 leading-none">
+                  {weather.windSpeedLabel ?? '—'}
+                </p>
+                <p className="text-xs text-gray-400 mt-0.5">Vento {weather.windDir ?? ''}</p>
+              </div>
+            </div>
+
+            {/* Wave height */}
+            <div className="flex items-center gap-2.5 bg-cyan-50 rounded-lg px-3 py-2.5">
+              <FiDroplet size={18} className="text-cyan-500 flex-shrink-0" />
+              <div>
+                <p className="text-lg font-bold text-gray-900 leading-none">
+                  {weather.waveMin != null ? `${weather.waveMin}–${weather.waveMax}m` : '—'}
+                </p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Ondas{weather.waveDir ? ` · ${weather.waveDir}` : ''}{weather.totalSea != null ? ` · total ${weather.totalSea.toFixed(1)}m` : ''}
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-400">Não foi possível carregar as condições.</p>
+        )}
+      </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -229,7 +479,7 @@ function Dashboard() {
                       </Link>
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-600 hidden sm:table-cell">
-                      {session.Fin?.name || '—'}
+                      {session.fin?.name || '—'}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-900 font-medium">
                       {session.totalDistance ? `${(session.totalDistance / 1000).toFixed(1)} km` : '—'}
@@ -254,41 +504,57 @@ function Dashboard() {
         )}
       </div>
 
-      {/* Start Session Modal */}
-      <Modal isOpen={startModal} onClose={() => setStartModal(false)} title="Iniciar Sessão">
-        <form onSubmit={handleStartSession} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Seleciona uma quilha</label>
-            <select
-              value={selectedFin}
-              onChange={(e) => setSelectedFin(e.target.value)}
-              required
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
-            >
-              <option value="">Escolher quilha...</option>
-              {fins.map((fin) => (
-                <option key={fin.id} value={fin.id}>
-                  {fin.name} ({fin.finUid})
-                </option>
-              ))}
-            </select>
-          </div>
-          {fins.length === 0 && (
-            <p className="text-sm text-amber-600">Precisas de registar uma quilha primeiro.</p>
-          )}
-          <button
-            type="submit"
-            disabled={startMutation.isPending || fins.length === 0}
-            className="w-full py-2.5 bg-cyan-500 text-white rounded-lg text-sm font-semibold hover:bg-cyan-600 disabled:opacity-50 transition-colors"
-          >
-            {startMutation.isPending ? 'A iniciar...' : 'Iniciar'}
-          </button>
-          {startMutation.isError && (
-            <p className="text-sm text-red-600">{startMutation.error?.response?.data?.message || 'Erro ao iniciar sessão.'}</p>
-          )}
-        </form>
-      </Modal>
     </div>
+
+    {/* Start Session Modal (outside animated wrapper) */}
+    <Modal isOpen={startModal} onClose={() => setStartModal(false)} title="Iniciar Sessão">
+      <form onSubmit={handleStartSession} className="space-y-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Seleciona uma quilha</label>
+          <select
+            value={selectedFin}
+            onChange={(e) => setSelectedFin(e.target.value)}
+            required
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
+          >
+            <option value="">Escolher quilha...</option>
+            {fins.map((fin) => (
+              <option key={fin.id} value={fin.id}>
+                {fin.name} ({fin.finUid})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Zona segura (opcional)</label>
+          <select
+            value={selectedZone}
+            onChange={(e) => setSelectedZone(e.target.value)}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
+          >
+            <option value="">Sem zona (livre)</option>
+            {zones.map((zone) => (
+              <option key={zone.id} value={zone.id}>{zone.name}</option>
+            ))}
+          </select>
+          <p className="text-xs text-gray-400 mt-1">Recebes alertas se saíres da zona selecionada.</p>
+        </div>
+        {fins.length === 0 && (
+          <p className="text-sm text-amber-600">Precisas de registar uma quilha primeiro.</p>
+        )}
+        <button
+          type="submit"
+          disabled={startMutation.isPending || fins.length === 0}
+          className="w-full py-2.5 bg-cyan-500 text-white rounded-lg text-sm font-semibold hover:bg-cyan-600 disabled:opacity-50 transition-colors"
+        >
+          {startMutation.isPending ? 'A iniciar...' : 'Iniciar'}
+        </button>
+        {startMutation.isError && (
+          <p className="text-sm text-red-600">{startMutation.error?.response?.data?.message || 'Erro ao iniciar sessão.'}</p>
+        )}
+      </form>
+    </Modal>
+    </>
   )
 }
 

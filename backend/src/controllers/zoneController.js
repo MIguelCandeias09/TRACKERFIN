@@ -1,11 +1,61 @@
+import { Op } from 'sequelize'
 import { SafeZone } from '../models/index.js'
+
+/**
+ * Get all global (system) safe zones.
+ * These are zones with userId = null, shared by all users.
+ */
+export const getTemplates = async (req, res, next) => {
+  try {
+    const zones = await SafeZone.findAll({
+      where: { userId: null, isActive: true },
+      attributes: ['id', 'name', 'description', 'geometry'],
+      order: [['name', 'ASC']],
+    })
+
+    // Return in the templates format the frontend expects
+    const templates = zones.map((z) => ({
+      id: z.id,
+      name: z.name,
+      description: z.description,
+      coordinates: z.geometry?.coordinates?.[0]?.slice(0, -1) || [], // remove closing point
+    }))
+
+    res.json({ success: true, data: { templates } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Get all zones available to the user:
+ * - Global zones (userId = null)
+ * - User's own zones
+ */
+export const getMyZones = async (req, res, next) => {
+  try {
+    const zones = await SafeZone.findAll({
+      where: {
+        [Op.or]: [
+          { userId: null },
+          { userId: req.user.id },
+        ],
+        isActive: true,
+      },
+      order: [['userId', 'ASC NULLS FIRST'], ['name', 'ASC']],
+    })
+
+    res.json({ success: true, data: { zones } })
+  } catch (error) {
+    next(error)
+  }
+}
 
 export const createZone = async (req, res, next) => {
   try {
     const { name, description, coordinates, alertsEnabled, alertPush, alertEmail, alertSms } = req.validatedData
 
-    // coordinates is an array of [lng, lat] pairs forming a polygon
-    // PostGIS requires the first and last point to be the same (closed ring)
+    // Close the polygon ring
     const ring = [...coordinates]
     const first = ring[0]
     const last = ring[ring.length - 1]
@@ -36,23 +86,16 @@ export const createZone = async (req, res, next) => {
   }
 }
 
-export const getMyZones = async (req, res, next) => {
-  try {
-    const zones = await SafeZone.findAll({
-      where: { userId: req.user.id },
-      order: [['createdAt', 'DESC']],
-    })
-
-    res.json({ success: true, data: { zones } })
-  } catch (error) {
-    next(error)
-  }
-}
-
 export const getZone = async (req, res, next) => {
   try {
     const zone = await SafeZone.findOne({
-      where: { id: req.params.id, userId: req.user.id },
+      where: {
+        id: req.params.id,
+        [Op.or]: [
+          { userId: null },
+          { userId: req.user.id },
+        ],
+      },
     })
 
     if (!zone) {
@@ -67,6 +110,7 @@ export const getZone = async (req, res, next) => {
 
 export const updateZone = async (req, res, next) => {
   try {
+    // Only allow editing user's own zones, not global ones
     const zone = await SafeZone.findOne({
       where: { id: req.params.id, userId: req.user.id },
     })
@@ -109,6 +153,7 @@ export const updateZone = async (req, res, next) => {
 
 export const deleteZone = async (req, res, next) => {
   try {
+    // Only allow deleting user's own zones, not global ones
     const zone = await SafeZone.findOne({
       where: { id: req.params.id, userId: req.user.id },
     })

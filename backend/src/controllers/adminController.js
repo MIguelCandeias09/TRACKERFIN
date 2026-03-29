@@ -1,0 +1,88 @@
+import { User, Fin, Session, SafeZone, Alert } from '../models/index.js'
+import { Op } from 'sequelize'
+
+// GET /api/admin/stats
+export const getStats = async (req, res, next) => {
+  try {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+
+    const [activeSessions, sessionsToday, totalUsers, totalFins, alertsToday] = await Promise.all([
+      Session.count({ where: { status: 'active' } }),
+      Session.count({ where: { startTime: { [Op.gte]: today } } }),
+      User.count({ where: { isActive: true } }),
+      Fin.count(),
+      Alert.count({ where: { createdAt: { [Op.gte]: today } } }),
+    ])
+
+    res.json({ success: true, data: { activeSessions, sessionsToday, totalUsers, totalFins, alertsToday } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// GET /api/admin/users
+export const getAllUsers = async (req, res, next) => {
+  try {
+    const users = await User.findAll({
+      attributes: { exclude: ['password'] },
+      order: [['createdAt', 'DESC']],
+    })
+    res.json({ success: true, data: { users } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// GET /api/admin/fins
+export const getAllFins = async (req, res, next) => {
+  try {
+    const fins = await Fin.findAll({
+      include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email'] }],
+      order: [['createdAt', 'DESC']],
+    })
+    res.json({ success: true, data: { fins } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// GET /api/admin/zones
+export const getAllZones = async (req, res, next) => {
+  try {
+    const zones = await SafeZone.findAll({
+      include: [
+        {
+          model: Session,
+          as: 'sessions',
+          where: { status: 'active' },
+          required: false,
+          attributes: ['id'],
+        },
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name'],
+          required: false,
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    })
+
+    const result = zones.map((z) => ({
+      id: z.id,
+      name: z.name,
+      description: z.description,
+      isActive: z.isActive,
+      userId: z.userId,
+      creatorName: z.user?.name || null,
+      geometry: z.geometry,
+      activeSessionCount: z.sessions?.length || 0,
+      createdAt: z.createdAt,
+    }))
+
+    res.json({ success: true, data: { zones: result } })
+  } catch (error) {
+    next(error)
+  }
+}

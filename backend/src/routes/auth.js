@@ -11,6 +11,7 @@ const registerSchema = z.object({
   email: z.string().email('Email inválido'),
   password: z.string().min(6, 'Password deve ter pelo menos 6 caracteres'),
   phone: z.string().optional(),
+  role: z.enum(['user', 'lifeguard']).optional(),
 })
 
 const loginSchema = z.object({

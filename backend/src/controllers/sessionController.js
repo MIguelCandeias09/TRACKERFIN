@@ -100,6 +100,33 @@ export const endSession = async (req, res, next) => {
       avgSpeed: speedCount > 0 ? totalSpeed / speedCount : 0,
     })
 
+    // Fetch weather conditions from IPMA (Lisboa costa + Almada — Costa da Caparica area)
+    try {
+      const WIND_CLASS_KMH = { 1: 10, 2: 25, 3: 50, 4: 75 }
+      const DIR_TO_DEG = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SO: 225, SW: 225, O: 270, W: 270, NO: 315, NW: 315 }
+
+      const [seaRes, cityRes] = await Promise.all([
+        fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day0.json'),
+        fetch('https://api.ipma.pt/open-data/forecast/meteorology/cities/daily/1110600.json'),
+      ])
+      const seaData  = await seaRes.json()
+      const cityData = await cityRes.json()
+
+      // Lisboa, costa (globalIdLocal 1111026) — closest sea forecast to Costa da Caparica
+      const sea   = seaData.data?.find(d => d.globalIdLocal === 1111026)
+      const today = cityData.data?.[0]
+
+      await session.update({
+        weatherTemp:       today ? (parseFloat(today.tMin) + parseFloat(today.tMax)) / 2 : null,
+        weatherWindSpeed:  WIND_CLASS_KMH[today?.classWindSpeed] ?? null,
+        weatherWindDir:    DIR_TO_DEG[today?.predWindDir] ?? null,
+        weatherWaveHeight: sea ? (parseFloat(sea.waveHighMin) + parseFloat(sea.waveHighMax)) / 2 : null,
+        weatherSwellHeight: sea ? (parseFloat(sea.totalSeaMin) + parseFloat(sea.totalSeaMax)) / 2 : null,
+      })
+    } catch (weatherErr) {
+      console.warn('⚠️  Weather fetch failed (session saved without weather):', weatherErr.message)
+    }
+
     // Notify via Socket.io
     const io = req.app.get('io')
     if (io) {
@@ -144,13 +171,34 @@ export const getMySessions = async (req, res, next) => {
   }
 }
 
+export const deleteSession = async (req, res, next) => {
+  try {
+    const session = await Session.findOne({
+      where: { id: req.params.id, userId: req.user.id },
+    })
+
+    if (!session) {
+      return res.status(404).json({ success: false, message: 'Sessão não encontrada' })
+    }
+
+    // Delete related records first
+    await TrackingPoint.destroy({ where: { sessionId: session.id } })
+    await Alert.destroy({ where: { sessionId: session.id } })
+    await session.destroy()
+
+    res.json({ success: true, message: 'Sessão eliminada com sucesso' })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export const getSession = async (req, res, next) => {
   try {
     const session = await Session.findOne({
       where: { id: req.params.id, userId: req.user.id },
       include: [
         { model: Fin, as: 'fin', attributes: ['finUid', 'name'] },
-        { model: SafeZone, as: 'safeZone', attributes: ['name'] },
+        { model: SafeZone, as: 'safeZone', attributes: ['name', 'geometry'] },
         { model: TrackingPoint, as: 'trackingPoints', order: [['recordedAt', 'ASC']] },
         { model: Alert, as: 'alerts', order: [['createdAt', 'DESC']] },
       ],

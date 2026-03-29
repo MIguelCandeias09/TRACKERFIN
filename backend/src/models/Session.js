@@ -57,6 +57,26 @@ const Session = sequelize.define('Session', {
   notes: {
     type: DataTypes.TEXT,
   },
+  weatherTemp: {
+    type: DataTypes.FLOAT,
+    comment: 'Temperature in °C at session end',
+  },
+  weatherWindSpeed: {
+    type: DataTypes.FLOAT,
+    comment: 'Wind speed in km/h at session end',
+  },
+  weatherWindDir: {
+    type: DataTypes.FLOAT,
+    comment: 'Wind direction in degrees at session end',
+  },
+  weatherWaveHeight: {
+    type: DataTypes.FLOAT,
+    comment: 'Wave height in metres at session end',
+  },
+  weatherSwellHeight: {
+    type: DataTypes.FLOAT,
+    comment: 'Swell height in metres at session end',
+  },
 }, {
   tableName: 'sessions',
   underscored: true,

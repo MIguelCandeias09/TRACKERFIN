@@ -9,8 +9,8 @@ const SafeZone = sequelize.define('SafeZone', {
   },
   userId: {
     type: DataTypes.INTEGER,
-    allowNull: false,
-    comment: 'Creator of this safe zone',
+    allowNull: true,
+    comment: 'Creator of this safe zone. NULL = system/global zone (shared by all users)',
   },
   name: {
     type: DataTypes.STRING,

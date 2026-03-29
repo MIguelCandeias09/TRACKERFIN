@@ -5,13 +5,38 @@ import Sidebar from '../common/Sidebar'
 import NotificationToast from '../common/NotificationToast'
 import useAuthStore from '../../stores/useAuthStore'
 import useSocketStore from '../../stores/useSocketStore'
+import useSessionStore from '../../stores/useSessionStore'
 import useAlertStore from '../../stores/useAlertStore'
 import socketService from '../../services/socketService'
 
 function MainLayout() {
   const { user } = useAuthStore()
-  const { connect, disconnect } = useSocketStore()
+  const { connect, disconnect, joinSession, leaveSession } = useSocketStore()
   const { addAlert } = useAlertStore()
+  const { activeSession, setLivePosition } = useSessionStore()
+
+  // Join/leave session socket room and accumulate live tracking — persists across navigation
+  useEffect(() => {
+    if (!activeSession?.id) return
+
+    joinSession(activeSession.id)
+
+    const unsubTracking = socketService.onTrackingUpdate((data) => {
+      if (data.sessionId === activeSession.id) {
+        setLivePosition({
+          lat: data.latitude,
+          lng: data.longitude,
+          speed: data.speed,
+          time: data.recordedAt,
+        })
+      }
+    })
+
+    return () => {
+      leaveSession(activeSession.id)
+      unsubTracking()
+    }
+  }, [activeSession?.id])
 
   // Connect socket when authenticated
   useEffect(() => {

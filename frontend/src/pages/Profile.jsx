@@ -1,28 +1,40 @@
 import { useState } from 'react'
-import { FiSave, FiLock, FiChevronDown, FiChevronUp } from 'react-icons/fi'
+import { FiSave, FiLock, FiChevronDown, FiChevronUp, FiAlertTriangle } from 'react-icons/fi'
 import useAuthStore from '../stores/useAuthStore'
 import authService from '../services/authService'
 
 function Profile() {
   const { user, updateProfile } = useAuthStore()
+
+  // --- Main profile form ---
   const [form, setForm] = useState({
     name: user?.name || '',
     email: user?.email || '',
     phone: user?.phone || '',
-    emergencyContact: user?.emergencyContact || '',
   })
   const [saving, setSaving] = useState(false)
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
 
-  // Password section
+  // --- Password section ---
   const [showPassword, setShowPassword] = useState(false)
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
   const [passwordSaving, setPasswordSaving] = useState(false)
   const [passwordError, setPasswordError] = useState('')
   const [passwordSuccess, setPasswordSuccess] = useState('')
 
+  // --- Emergency contacts form ---
+  const [emergencyForm, setEmergencyForm] = useState({
+    emergencyContactName: user?.emergencyContactName || '',
+    emergencyContactPhone: user?.emergencyContactPhone || '',
+    emergencyContactEmail: user?.emergencyContactEmail || '',
+  })
+  const [emergencySaving, setEmergencySaving] = useState(false)
+  const [emergencySuccess, setEmergencySuccess] = useState('')
+  const [emergencyError, setEmergencyError] = useState('')
+
   const set = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }))
+  const setEmergency = (field) => (e) => setEmergencyForm((prev) => ({ ...prev, [field]: e.target.value }))
 
   const handleSaveProfile = async (e) => {
     e.preventDefault()
@@ -30,11 +42,7 @@ function Profile() {
     setError('')
     setSuccess('')
     try {
-      await updateProfile({
-        name: form.name,
-        phone: form.phone || undefined,
-        emergencyContact: form.emergencyContact || undefined,
-      })
+      await updateProfile({ name: form.name, phone: form.phone || undefined })
       setSuccess('Perfil atualizado com sucesso.')
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
@@ -48,7 +56,6 @@ function Profile() {
     e.preventDefault()
     setPasswordError('')
     setPasswordSuccess('')
-
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
       setPasswordError('As passwords não coincidem.')
       return
@@ -57,7 +64,6 @@ function Profile() {
       setPasswordError('A nova password deve ter pelo menos 6 caracteres.')
       return
     }
-
     setPasswordSaving(true)
     try {
       await authService.changePassword(passwordForm.currentPassword, passwordForm.newPassword)
@@ -68,6 +74,26 @@ function Profile() {
       setPasswordError(err.response?.data?.message || 'Erro ao alterar password.')
     } finally {
       setPasswordSaving(false)
+    }
+  }
+
+  const handleSaveEmergency = async (e) => {
+    e.preventDefault()
+    setEmergencySaving(true)
+    setEmergencyError('')
+    setEmergencySuccess('')
+    try {
+      await updateProfile({
+        emergencyContactName: emergencyForm.emergencyContactName || undefined,
+        emergencyContactPhone: emergencyForm.emergencyContactPhone || undefined,
+        emergencyContactEmail: emergencyForm.emergencyContactEmail || undefined,
+      })
+      setEmergencySuccess('Contacto de emergência atualizado.')
+      setTimeout(() => setEmergencySuccess(''), 3000)
+    } catch (err) {
+      setEmergencyError(err.response?.data?.message || 'Erro ao guardar.')
+    } finally {
+      setEmergencySaving(false)
     }
   }
 
@@ -127,21 +153,12 @@ function Profile() {
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-gray-50 text-gray-500 cursor-not-allowed"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Telefone</label>
                 <input
                   value={form.phone}
                   onChange={set('phone')}
                   placeholder="+351 912 345 678"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Contacto de Emergência</label>
-                <input
-                  value={form.emergencyContact}
-                  onChange={set('emergencyContact')}
-                  placeholder="+351 987 654 321"
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
                 />
               </div>
@@ -219,6 +236,65 @@ function Profile() {
               </form>
             </div>
           )}
+        </div>
+
+        {/* Emergency contacts card */}
+        <div className="bg-white rounded-xl border border-gray-100 p-6">
+          <div className="flex items-center gap-2 mb-1">
+            <FiAlertTriangle size={16} className="text-amber-500" />
+            <h3 className="font-semibold text-gray-900 text-sm">Contacto de Emergência</h3>
+          </div>
+          <p className="text-xs text-gray-400 mb-5">
+            Em caso de alerta fora da zona segura, este contacto poderá ser notificado.
+          </p>
+
+          {emergencySuccess && (
+            <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg">{emergencySuccess}</div>
+          )}
+          {emergencyError && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{emergencyError}</div>
+          )}
+
+          <form onSubmit={handleSaveEmergency} className="space-y-4">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Nome</label>
+                <input
+                  value={emergencyForm.emergencyContactName}
+                  onChange={setEmergency('emergencyContactName')}
+                  placeholder="Nome do contacto"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Telefone</label>
+                <input
+                  value={emergencyForm.emergencyContactPhone}
+                  onChange={setEmergency('emergencyContactPhone')}
+                  placeholder="+351 912 345 678"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                <input
+                  type="email"
+                  value={emergencyForm.emergencyContactEmail}
+                  onChange={setEmergency('emergencyContactEmail')}
+                  placeholder="email@exemplo.com"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={emergencySaving}
+              className="flex items-center gap-2 px-5 py-2 bg-amber-500 text-white rounded-lg text-sm font-semibold hover:bg-amber-600 disabled:opacity-50 transition-colors"
+            >
+              <FiSave size={16} />
+              {emergencySaving ? 'A guardar...' : 'Guardar Contacto'}
+            </button>
+          </form>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { Fin, Session, TrackingPoint, Alert } from '../models/index.js'
-import { checkZoneViolations } from '../utils/geofencing.js'
+import { checkZoneViolations, calculateDistance } from '../utils/geofencing.js'
 
 /**
  * M2M endpoint - receives GPS data from the LoRa receiver on the beach.
@@ -31,13 +31,31 @@ export const receiveTrackingData = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Sem sessão ativa para esta quilha' })
     }
 
+    // Calculate speed from previous point (distance / time delta)
+    const now = new Date()
+    let calculatedSpeed = null
+    const prevPoint = await TrackingPoint.findOne({
+      where: { sessionId: session.id },
+      order: [['recordedAt', 'DESC']],
+    })
+    if (prevPoint) {
+      const distMeters = await calculateDistance(
+        prevPoint.location.coordinates[0], prevPoint.location.coordinates[1],
+        longitude, latitude
+      )
+      const timeDeltaSec = (now - new Date(prevPoint.recordedAt)) / 1000
+      if (timeDeltaSec > 0) {
+        calculatedSpeed = (distMeters / timeDeltaSec) * 3.6 // km/h
+      }
+    }
+
     // Store tracking point with PostGIS geometry
     const point = await TrackingPoint.create({
       sessionId: session.id,
       location: { type: 'Point', coordinates: [longitude, latitude] },
-      speed: speed || null,
+      speed: calculatedSpeed,
       altitude: altitude || null,
-      recordedAt: new Date(),
+      recordedAt: now,
     })
 
     // Check geofencing violations (if session has a safe zone)
@@ -66,7 +84,7 @@ export const receiveTrackingData = async (req, res, next) => {
         sessionId: session.id,
         latitude,
         longitude,
-        speed,
+        speed: calculatedSpeed,
         altitude,
         recordedAt: point.recordedAt,
       })

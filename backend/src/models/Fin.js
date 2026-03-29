@@ -10,7 +10,6 @@ const Fin = sequelize.define('Fin', {
   finUid: {
     type: DataTypes.STRING,
     allowNull: false,
-    unique: true,
     comment: 'Hardware UID burned into the fin device',
   },
   userId: {
@@ -36,6 +35,9 @@ const Fin = sequelize.define('Fin', {
 }, {
   tableName: 'fins',
   underscored: true,
+  indexes: [
+    { unique: true, fields: ['fin_uid'] },
+  ],
 })
 
 export default Fin

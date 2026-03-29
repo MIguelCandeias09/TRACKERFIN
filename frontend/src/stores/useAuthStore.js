@@ -16,8 +16,8 @@ const useAuthStore = create((set, get) => ({
     return data.user
   },
 
-  register: async (name, email, password, phone) => {
-    const data = await authService.register(name, email, password, phone)
+  register: async (name, email, password, phone, role) => {
+    const data = await authService.register(name, email, password, phone, role)
     set({ user: data.user, token: data.token, isLoading: false })
     return data.user
   },

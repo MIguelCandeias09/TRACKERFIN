@@ -1,8 +1,8 @@
 import api from './api'
 
 const authService = {
-  register: async (name, email, password, phone) => {
-    const response = await api.post('/auth/register', { name, email, password, phone })
+  register: async (name, email, password, phone, role) => {
+    const response = await api.post('/auth/register', { name, email, password, phone, role })
     if (response.data.data.token) {
       localStorage.setItem('token', response.data.data.token)
     }
