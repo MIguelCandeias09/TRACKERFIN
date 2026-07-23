@@ -42,16 +42,23 @@ function MainLayout() {
   useEffect(() => {
     if (!user?.id) return
 
-    connect(user.id)
+    connect(user)
 
-    // Listen for zone exit alerts
+    // Listen for danger zone entry alerts
     const unsubAlert = socketService.onZoneAlert((data) => {
       const violations = data.violations || []
+      // Evitar duplicado: um lifeguard com sessão própria recebe o evento
+      // duas vezes (sala user + sala lifeguards) — ignora a cópia da sala lifeguards
+      if (data.surfer && data.surfer.id === user.id) return
       violations.forEach((zone) => {
+        // O broadcast para lifeguards traz `surfer`; o do próprio utilizador não
+        const isThirdParty = !!data.surfer
         addAlert({
-          id: `alert-${Date.now()}-${zone.id}`,
-          type: 'zone_exit',
-          message: `Saíste da zona segura "${zone.name}"`,
+          id: `alert-${Date.now()}-${zone.id}-${data.surfer?.id ?? 'me'}`,
+          type: 'zone_enter',
+          message: isThirdParty
+            ? `${data.surfer.name} entrou na zona de perigo "${zone.name}"`
+            : `Entraste na zona de perigo "${zone.name}"`,
           sessionId: data.sessionId,
           latitude: data.latitude,
           longitude: data.longitude,

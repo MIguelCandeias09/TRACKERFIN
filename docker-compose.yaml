@@ -31,7 +31,7 @@ services:
       - NODE_ENV=development
       - FRONTEND_URL=http://localhost:5173
       - JWT_SECRET=dev_secret_change_in_production
-      - JWT_EXPIRES_IN=7d
+      - JWT_EXPIRES_IN=24h
       - M2M_API_KEY=dev_m2m_key_change_in_production
     depends_on:
       - db

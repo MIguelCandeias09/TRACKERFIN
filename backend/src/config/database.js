@@ -28,7 +28,10 @@ export const connectDB = async () => {
       console.log('✅ PostgreSQL Connected')
 
       // Sync all models (creates tables if they don't exist)
-      await sequelize.sync({ alter: process.env.NODE_ENV === 'development' })
+      // ALTER automático só em desenvolvimento e desativável via DB_SYNC_ALTER=false
+      // (com colunas PostGIS o alter pode falhar/duplicar índices — em produção usar migrations)
+      const alter = process.env.NODE_ENV === 'development' && process.env.DB_SYNC_ALTER !== 'false'
+      await sequelize.sync({ alter })
       console.log('✅ Database tables synced')
       return
     } catch (error) {

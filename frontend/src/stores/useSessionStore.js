@@ -1,6 +1,10 @@
 import { create } from 'zustand'
 import sessionService from '../services/sessionService'
 
+// Limite do trail em memória — numa sessão longa o socket envia milhares de pontos;
+// sem teto, o array cresce sem parar e degrada a renderização do mapa ao vivo.
+const MAX_TRAIL_POINTS = 1000
+
 const useSessionStore = create((set) => ({
   activeSession: null,
   livePosition: null,   // { lat, lng, speed, time }
@@ -25,10 +29,14 @@ const useSessionStore = create((set) => ({
   setActiveSession: (session) => set({ activeSession: session }),
   clearActiveSession: () => set({ activeSession: null, livePosition: null, trailCoords: [] }),
 
-  setLivePosition: (pos) => set((state) => ({
-    livePosition: pos,
-    trailCoords: [...state.trailCoords, [pos.lng, pos.lat]],
-  })),
+  setLivePosition: (pos) => set((state) => {
+    const trail = [...state.trailCoords, [pos.lng, pos.lat]]
+    // Mantém apenas os últimos MAX_TRAIL_POINTS (evita crescimento ilimitado)
+    return {
+      livePosition: pos,
+      trailCoords: trail.length > MAX_TRAIL_POINTS ? trail.slice(-MAX_TRAIL_POINTS) : trail,
+    }
+  }),
 }))
 
 export default useSessionStore

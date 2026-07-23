@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { FiHome, FiActivity, FiMapPin, FiUser, FiLogOut, FiSettings, FiCrosshair, FiBarChart2 } from 'react-icons/fi'
+import { FiHome, FiActivity, FiMapPin, FiUser, FiLogOut, FiSettings, FiCrosshair, FiBarChart2, FiShield } from 'react-icons/fi'
 import useAuthStore from '../../stores/useAuthStore'
 import useUIStore from '../../stores/useUIStore'
 
@@ -12,8 +12,9 @@ const NAV_ITEMS = {
     { path: '/fins', label: 'Quilhas', icon: FiCrosshair },
     { path: '/profile', label: 'Perfil', icon: FiUser },
   ],
+  // Nadador-salvador aprovado — home é o Posto de Vigilância
   lifeguard: [
-    { path: '/dashboard', label: 'Dashboard', icon: FiHome },
+    { path: '/lifeguard', label: 'Posto de Vigilância', icon: FiShield },
     { path: '/sessions', label: 'Sessões', icon: FiActivity },
     { path: '/zones', label: 'Zonas Seguras', icon: FiMapPin },
     { path: '/fins', label: 'Quilhas', icon: FiCrosshair },
@@ -21,6 +22,7 @@ const NAV_ITEMS = {
   ],
   admin: [
     { path: '/dashboard', label: 'Dashboard', icon: FiHome },
+    { path: '/lifeguard', label: 'Posto de Vigilância', icon: FiShield },
     { path: '/admin', label: 'Administração', icon: FiSettings },
     { path: '/profile', label: 'Perfil', icon: FiUser },
   ],
@@ -33,7 +35,11 @@ function Sidebar() {
   const { sidebarOpen, closeSidebar } = useUIStore()
 
   const role = user?.role || 'user'
-  const navItems = NAV_ITEMS[role] || NAV_ITEMS.user
+  // Lifeguard por aprovar age como surfista (não tem acesso ao Posto de Vigilância)
+  const navItems =
+    role === 'lifeguard' && !user?.isApproved
+      ? NAV_ITEMS.user
+      : NAV_ITEMS[role] || NAV_ITEMS.user
 
   const isActive = (path) => {
     if (path === '/dashboard') return location.pathname === '/dashboard'
@@ -68,16 +74,13 @@ function Sidebar() {
       >
         {/* Logo */}
         <div className="p-5 border-b border-white/10">
-          <Link to="/dashboard" className="flex items-center gap-3" onClick={handleNavClick}>
+          <Link to="/dashboard" className="block" onClick={handleNavClick}>
             <img
-              src="/logo.png"
+              src="/logo-wordmark.png"
               alt="TrackerFin"
-              className="w-9 h-9 object-contain logo-white"
+              className="h-7 w-auto"
             />
-            <div>
-              <h1 className="text-lg font-bold text-white leading-tight">TrackerFin</h1>
-              <p className="text-[11px] text-slate-400">Smart Surf Monitor</p>
-            </div>
+            <p className="text-[11px] text-slate-400 mt-1.5">Smart Surf Monitor</p>
           </Link>
         </div>
 

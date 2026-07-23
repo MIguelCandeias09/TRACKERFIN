@@ -25,12 +25,17 @@ class ErrorBoundary extends Component {
               </div>
               <h2 className="text-lg font-bold text-gray-900">Erro na aplicação</h2>
             </div>
-            <p className="text-sm text-gray-600 mb-4">Ocorreu um erro inesperado. Detalhes:</p>
-            <pre className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 overflow-auto max-h-48 whitespace-pre-wrap">
-              {this.state.error?.message}
-              {'\n\n'}
-              {this.state.error?.stack?.split('\n').slice(0, 8).join('\n')}
-            </pre>
+            <p className="text-sm text-gray-600 mb-4">
+              Ocorreu um erro inesperado. Tenta voltar ao início.
+            </p>
+            {/* Stack trace só em desenvolvimento — não expor estrutura interna em produção */}
+            {import.meta.env.DEV && (
+              <pre className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 overflow-auto max-h-48 whitespace-pre-wrap">
+                {this.state.error?.message}
+                {'\n\n'}
+                {this.state.error?.stack?.split('\n').slice(0, 8).join('\n')}
+              </pre>
+            )}
             <button
               onClick={() => window.location.href = '/'}
               className="mt-4 w-full py-2 bg-cyan-500 text-white rounded-lg text-sm font-medium hover:bg-cyan-600 transition-colors"

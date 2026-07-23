@@ -1,15 +1,14 @@
 import { Navigate } from 'react-router-dom'
 import useAuthStore from '../../stores/useAuthStore'
 
+// Página inicial por role, usada quando o utilizador não tem acesso à rota pedida.
+const homeFor = (role) => (role === 'lifeguard' ? '/lifeguard' : '/dashboard')
+
 function RoleRoute({ roles, children }) {
   const { user } = useAuthStore()
 
-  if (!user || !roles.includes(user.role)) {
-    // Redirect to the appropriate dashboard based on role
-    if (user?.role === 'lifeguard') return <Navigate to="/lifeguard" replace />
-    if (user?.role === 'admin') return <Navigate to="/dashboard" replace />
-    return <Navigate to="/dashboard" replace />
-  }
+  if (!user) return <Navigate to="/login" replace />
+  if (!roles.includes(user.role)) return <Navigate to={homeFor(user.role)} replace />
 
   return children
 }

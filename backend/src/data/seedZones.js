@@ -2,9 +2,9 @@ import { SafeZone } from '../models/index.js'
 import costaCaparicaZones from './costaCaparicaZones.js'
 
 /**
- * Seeds the pre-defined global safe zones into the database.
+ * Seeds the pre-defined global danger zones into the database.
  * Global zones have userId = null and are shared by all users.
- * Only inserts zones that don't already exist (matched by name).
+ * Updates geometry/description of existing zones if coordinates changed.
  */
 export async function seedGlobalZones() {
   let created = 0
@@ -15,8 +15,6 @@ export async function seedGlobalZones() {
       where: { name: zone.name, userId: null },
     })
 
-    if (existing) continue
-
     // Close the polygon ring (PostGIS requires first === last)
     const ring = [...zone.coordinates]
     const first = ring[0]
@@ -25,15 +23,23 @@ export async function seedGlobalZones() {
       ring.push([...first])
     }
 
+    const geometry = {
+      type: 'Polygon',
+      coordinates: [ring],
+      crs: { type: 'name', properties: { name: 'EPSG:4326' } },
+    }
+
+    if (existing) {
+      // Update geometry and description in case coordinates were changed
+      await existing.update({ description: zone.description, geometry })
+      continue
+    }
+
     await SafeZone.create({
       userId: null, // global zone
       name: zone.name,
       description: zone.description,
-      geometry: {
-        type: 'Polygon',
-        coordinates: [ring],
-        crs: { type: 'name', properties: { name: 'EPSG:4326' } },
-      },
+      geometry,
       isActive: true,
       alertsEnabled: true,
       alertPush: true,

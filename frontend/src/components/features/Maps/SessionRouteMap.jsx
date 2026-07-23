@@ -81,9 +81,15 @@ function SessionRouteMap({ trackingPoints = [], alerts = [], safeZone = null, cl
         })
       }
 
+      // Descartar pontos malformados (sem location.coordinates) antes de desenhar —
+      // um único ponto inválido vindo do socket/API rebentava todo o mapa.
+      const validCoords = trackingPoints
+        .map((p) => p?.location?.coordinates)
+        .filter((c) => Array.isArray(c) && c.length === 2)
+
       // --- Route polyline ---
-      if (trackingPoints.length >= 2) {
-        const coordinates = trackingPoints.map((p) => p.location.coordinates)
+      if (validCoords.length >= 2) {
+        const coordinates = validCoords
 
         map.addSource('route', {
           type: 'geojson',
@@ -156,9 +162,9 @@ function SessionRouteMap({ trackingPoints = [], alerts = [], safeZone = null, cl
           safeZone.geometry.coordinates[0].forEach((c) => bounds.extend(c))
         }
         map.fitBounds(bounds, { padding: 60, maxZoom: 16, duration: 800 })
-      } else if (trackingPoints.length === 1) {
+      } else if (validCoords.length === 1) {
         // Single point — show as a marker
-        const coord = trackingPoints[0].location.coordinates
+        const coord = validCoords[0]
         const el = document.createElement('div')
         el.innerHTML = `<div style="width:16px;height:16px;background:#06b6d4;border:3px solid white;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.3);"></div>`
         new maplibregl.Marker({ element: el })
@@ -185,7 +191,7 @@ function SessionRouteMap({ trackingPoints = [], alerts = [], safeZone = null, cl
 
         const typeLabels = {
           zone_exit: 'Saída de zona',
-          zone_enter: 'Entrada na zona',
+          zone_enter: 'Entrada na zona de perigo',
           device_disconnect: 'Dispositivo desconectado',
           low_battery: 'Bateria fraca',
           sos: 'SOS',

@@ -161,6 +161,25 @@ select:focus {
 .stagger-5 { animation-delay: 0.25s; }
 .stagger-6 { animation-delay: 0.30s; }
 
+/* Card hover lift */
+.hover-lift {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 24px -8px rgba(10, 22, 40, 0.15);
+}
+
+/* Bar chart grow-in (anima de baixo para cima ao montar) */
+@keyframes barGrow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+.animate-bar-grow {
+  transform-origin: bottom;
+  animation: barGrow 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Modal animations */
 @keyframes modalBackdropIn {
   from { opacity: 0; }
@@ -194,4 +213,130 @@ select:focus {
   h1 { font-size: 1.75rem; }
   h2 { font-size: 1.5rem; }
   h3 { font-size: 1.25rem; }
+}
+
+/* ═══════════════════════════════════════════════
+   Landing page — "deep ocean" aesthetic
+   ═══════════════════════════════════════════════ */
+
+.font-display {
+  font-family: 'Fraunces', Georgia, serif;
+}
+
+/* Hero: fundo oceano profundo com luz a entrar de cima */
+.ocean-hero {
+  background:
+    radial-gradient(ellipse 80% 55% at 70% -10%, rgba(0, 180, 216, 0.22), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 15% 110%, rgba(8, 145, 178, 0.18), transparent 65%),
+    linear-gradient(180deg, #050d1a 0%, #0a1628 55%, #0c2235 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Grain subtil por cima dos gradientes (evita banding e dá textura) */
+.grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Linhas de "sonar" concêntricas a pulsar atrás da quilha */
+@keyframes sonarPing {
+  0% { transform: scale(0.6); opacity: 0.5; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+.sonar-ring {
+  position: absolute;
+  border: 1px solid rgba(0, 180, 216, 0.35);
+  border-radius: 9999px;
+  animation: sonarPing 4s ease-out infinite;
+}
+
+/* ─── Quilha 3D (stack de camadas em preserve-3d) ─── */
+.fin3d-scene {
+  perspective: 1100px;
+}
+@keyframes finSpin {
+  from { transform: rotateX(14deg) rotateY(0deg); }
+  to   { transform: rotateX(14deg) rotateY(360deg); }
+}
+.fin3d {
+  position: relative;
+  transform-style: preserve-3d;
+  animation: finSpin 16s linear infinite;
+  will-change: transform;
+}
+.fin3d-layer {
+  position: absolute;
+  inset: 0;
+  backface-visibility: visible;
+}
+/* Sombra/reflexo aquático por baixo da quilha */
+@keyframes shadowPulse {
+  0%, 100% { transform: scaleX(1); opacity: 0.45; }
+  50% { transform: scaleX(0.82); opacity: 0.3; }
+}
+.fin3d-shadow {
+  animation: shadowPulse 8s ease-in-out infinite;
+}
+
+/* Flutuação suave do conjunto */
+@keyframes floatY {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-14px); }
+}
+.animate-float {
+  animation: floatY 6s ease-in-out infinite;
+}
+
+/* Texto com gradiente oceânico */
+.text-ocean-gradient {
+  background: linear-gradient(100deg, #67e8f9 0%, #00b4d8 45%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Badge "live" a pulsar */
+@keyframes liveDot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.5); }
+  60% { box-shadow: 0 0 0 7px rgba(34, 211, 238, 0); }
+}
+.live-dot {
+  animation: liveDot 2.2s ease-out infinite;
+}
+
+/* Cartões de features na landing */
+.feature-card {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.feature-card:hover {
+  transform: translateY(-5px);
+  border-color: rgba(0, 180, 216, 0.4);
+  box-shadow: 0 16px 40px -16px rgba(0, 180, 216, 0.25);
+}
+
+/* Entradas com mais amplitude para o hero */
+@keyframes heroRise {
+  from { opacity: 0; transform: translateY(26px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-heroRise {
+  animation: heroRise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.delay-1 { animation-delay: 0.08s; }
+.delay-2 { animation-delay: 0.18s; }
+.delay-3 { animation-delay: 0.28s; }
+.delay-4 { animation-delay: 0.40s; }
+.delay-5 { animation-delay: 0.55s; }
+
+/* Respeitar utilizadores sem animações */
+@media (prefers-reduced-motion: reduce) {
+  .fin3d, .animate-float, .sonar-ring, .fin3d-shadow,
+  .animate-heroRise, .animate-fadeInUp, .animate-bar-grow {
+    animation: none !important;
+  }
 }

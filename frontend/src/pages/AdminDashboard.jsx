@@ -1,12 +1,13 @@
 import { useState, useRef, useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  FiMonitor, FiUsers, FiMapPin, FiGlobe, FiServer, FiAlertOctagon,
+  FiMonitor, FiUsers, FiMapPin, FiServer, FiAlertOctagon,
   FiSearch, FiMoreVertical, FiShield, FiClock, FiUserX,
-  FiActivity, FiAlertTriangle, FiCrosshair, FiZap, FiBattery,
-  FiNavigation,
+  FiActivity, FiAlertTriangle, FiCrosshair, FiBattery,
+  FiNavigation, FiUserCheck,
 } from 'react-icons/fi'
 import api from '../services/api'
+import { ErrorBanner, PageHeader, Badge } from '../components/ui'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -77,6 +78,12 @@ function ComingSoon({ icon: Icon, label }) {
 function ActionsDropdown({ user }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  const queryClient = useQueryClient()
+
+  const updateUser = useMutation({
+    mutationFn: (data) => api.put(`/admin/users/${user.id}`, data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
+  })
 
   useEffect(() => {
     const handler = (e) => {
@@ -86,27 +93,46 @@ function ActionsDropdown({ user }) {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  const pendingLifeguard = user.role === 'lifeguard' && !user.isApproved
+
   return (
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)}
-        className="w-7 h-7 flex items-center justify-center rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+        disabled={updateUser.isPending}
+        className="w-7 h-7 flex items-center justify-center rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
       >
         <FiMoreVertical size={14} />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-40 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
+        <div className="absolute right-0 top-full mt-1 w-48 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
+          {pendingLifeguard && (
+            <>
+              <button
+                onClick={() => { updateUser.mutate({ isApproved: true }); setOpen(false) }}
+                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-emerald-600 hover:bg-emerald-50 transition-colors"
+              >
+                <FiUserCheck size={13} />
+                Aprovar Nadador Salvador
+              </button>
+              <div className="border-t border-gray-100" />
+            </>
+          )}
+          {user.role === 'lifeguard' && user.isApproved && (
+            <>
+              <button
+                onClick={() => { updateUser.mutate({ isApproved: false }); setOpen(false) }}
+                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-amber-600 hover:bg-amber-50 transition-colors"
+              >
+                <FiShield size={13} />
+                Revogar aprovação
+              </button>
+              <div className="border-t border-gray-100" />
+            </>
+          )}
           <button
-            onClick={() => { console.log('Ver perfil', user); setOpen(false) }}
-            className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            <FiUsers size={13} className="text-gray-400" />
-            Ver perfil
-          </button>
-          <div className="border-t border-gray-100" />
-          <button
-            onClick={() => { console.log('Toggle active', user); setOpen(false) }}
+            onClick={() => { updateUser.mutate({ isActive: !user.isActive }); setOpen(false) }}
             className={`w-full flex items-center gap-2 px-3 py-2.5 text-xs transition-colors ${
               user.isActive
                 ? 'text-red-600 hover:bg-red-50'
@@ -126,7 +152,7 @@ function ActionsDropdown({ user }) {
 // Operações tab
 // ---------------------------------------------------------------------------
 function OperacoesTab() {
-  const { data: stats, isLoading } = useQuery({
+  const { data: stats, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: async () => {
       const res = await api.get('/admin/stats')
@@ -146,6 +172,7 @@ function OperacoesTab() {
   return (
     <div>
       <p className="text-xs text-gray-400 mb-4">Atualização automática a cada 30 s</p>
+      {isError && <ErrorBanner className="mb-4" message="Não foi possível carregar as estatísticas do sistema." onRetry={refetch} />}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
         {cards.map(({ label, value, icon: Icon, color, bg, pulse }) => (
           <div key={label} className="bg-white rounded-xl border border-gray-100 p-4">
@@ -202,7 +229,7 @@ function UsersTab() {
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-users'],
     queryFn: async () => {
       const res = await api.get('/admin/users')
@@ -260,6 +287,8 @@ function UsersTab() {
         {filtered.length} {filtered.length === 1 ? 'utilizador' : 'utilizadores'}
       </p>
 
+      {isError && <ErrorBanner className="mb-4" message="Não foi possível carregar os utilizadores." onRetry={refetch} />}
+
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         {isLoading ? (
           <div className="p-6 space-y-3">
@@ -301,14 +330,21 @@ function UsersTab() {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded-full ${
-                        u.isActive
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-red-50 text-red-600 border border-red-200'
-                      }`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${u.isActive ? 'bg-emerald-500' : 'bg-red-400'}`} />
-                        {u.isActive ? 'Ativo' : 'Inativo'}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded-full ${
+                          u.isActive
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-red-50 text-red-600 border border-red-200'
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${u.isActive ? 'bg-emerald-500' : 'bg-red-400'}`} />
+                          {u.isActive ? 'Ativo' : 'Inativo'}
+                        </span>
+                        {u.role === 'lifeguard' && !u.isApproved && (
+                          <span className="inline-block px-2 py-0.5 text-xs font-medium rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                            Pendente
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 hidden md:table-cell">
                       <span className="flex items-center gap-1.5 text-xs text-gray-400">
@@ -336,7 +372,7 @@ function UsersTab() {
 function FinsTab() {
   const [search, setSearch] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-fins'],
     queryFn: async () => {
       const res = await api.get('/admin/fins')
@@ -371,6 +407,8 @@ function FinsTab() {
       <p className="text-xs text-gray-400 mb-3">
         {filtered.length} {filtered.length === 1 ? 'quilha' : 'quilhas'}
       </p>
+
+      {isError && <ErrorBanner className="mb-4" message="Não foi possível carregar as quilhas." onRetry={refetch} />}
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         {isLoading ? (
@@ -451,7 +489,7 @@ function FinsTab() {
 // SafeZones tab
 // ---------------------------------------------------------------------------
 function SafeZonesTab() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-zones'],
     queryFn: async () => {
       const res = await api.get('/admin/zones')
@@ -467,6 +505,8 @@ function SafeZonesTab() {
       <p className="text-xs text-gray-400 mb-4">
         {zones.length} {zones.length === 1 ? 'zona registada' : 'zonas registadas'} · atualização automática a cada 30 s
       </p>
+
+      {isError && <ErrorBanner className="mb-4" message="Não foi possível carregar as zonas." onRetry={refetch} />}
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         {isLoading ? (
@@ -577,17 +617,11 @@ function AdminDashboard() {
 
   return (
     <div className="animate-fadeInUp">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Administração</h1>
-          <p className="text-gray-500 text-sm mt-0.5">Gestão e monitorização do sistema TrackerFin</p>
-        </div>
-        <span className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 border border-violet-200 text-violet-700 text-xs font-semibold rounded-lg">
-          <FiShield size={13} />
-          Admin
-        </span>
-      </div>
+      <PageHeader
+        title="Administração"
+        subtitle="Gestão e monitorização do sistema TrackerFin"
+        badge={<Badge variant="violet" icon={FiShield}>Admin</Badge>}
+      />
 
       {/* Tab bar */}
       <div className="flex gap-1 bg-gray-100 p-1 rounded-xl mb-6 overflow-x-auto">

@@ -19,7 +19,10 @@ function LiveTrackingMiniMap({ latitude, longitude, speed, safeZone = null, init
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const markerRef = useRef(null)
-  const trailRef = useRef(initialTrail.length > 0 ? [...initialTrail] : []) // seeded from store on mount
+  // Seeded from store on mount — filtra pares [lng, lat] inválidos por segurança
+  const trailRef = useRef(
+    initialTrail.filter((c) => Array.isArray(c) && c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))
+  )
 
   // Initialize map (once)
   useEffect(() => {

@@ -40,9 +40,9 @@ function NotificationToast() {
           className="bg-white border border-gray-200 rounded-xl shadow-lg p-4 flex items-start gap-3 animate-slide-in"
         >
           <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-            toast.type === 'zone_exit' ? 'bg-red-50' : 'bg-amber-50'
+            toast.type === 'zone_enter' ? 'bg-red-50' : 'bg-amber-50'
           }`}>
-            {toast.type === 'zone_exit' ? (
+            {toast.type === 'zone_enter' ? (
               <FiAlertTriangle size={16} className="text-red-500" />
             ) : (
               <FiInfo size={16} className="text-amber-500" />
@@ -50,7 +50,7 @@ function NotificationToast() {
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-gray-900">
-              {toast.type === 'zone_exit' ? 'Alerta de Zona' : 'Notificação'}
+              {toast.type === 'zone_enter' ? 'Zona de Perigo' : 'Notificação'}
             </p>
             <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{toast.message}</p>
           </div>

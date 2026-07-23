@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { FiPlay, FiSquare, FiActivity, FiNavigation, FiZap, FiClock, FiChevronRight, FiCrosshair, FiWind, FiDroplet, FiThermometer, FiRefreshCw, FiUsers, FiShield, FiAlertTriangle, FiSettings } from 'react-icons/fi'
 import useAuthStore from '../stores/useAuthStore'
@@ -8,27 +8,57 @@ import sessionService from '../services/sessionService'
 import finService from '../services/finService'
 import zoneService from '../services/zoneService'
 import { Modal } from '../components/common/SharedComponents'
+import { ErrorBanner } from '../components/ui'
 import LiveTrackingMiniMap from '../components/features/Maps/LiveTrackingMiniMap'
+import useCountUp from '../hooks/useCountUp'
+import api from '../services/api'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
+
+// Valor numérico animado (conta de 0 até ao valor final ao montar)
+function CountUpValue({ value, decimals = 0, suffix = '' }) {
+  const display = useCountUp(value, {
+    duration: 800,
+    format: (v) => `${v.toFixed(decimals)}${suffix}`,
+  })
+  return <>{display}</>
+}
 
 // ---------------------------------------------------------------------------
 // Shared IPMA weather query (Costa da Caparica — Lisboa costa + Almada)
 // ---------------------------------------------------------------------------
 const WIND_CLASS_LABEL = { 1: 'Fraco', 2: 'Moderado', 3: 'Forte', 4: 'Muito Forte' }
-const WIND_CLASS_KMH   = { 1: 10, 2: 25, 3: 50, 4: 75 }
+// Pontos médios das classes IPMA: <15, 15–35, 35–55, >55 km/h
+const WIND_CLASS_KMH   = { 1: 8, 2: 25, 3: 45, 4: 65 }
+
+// Data de hoje no fuso de Lisboa (formato YYYY-MM-DD, igual ao forecastDate do IPMA)
+const lisbonToday = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(new Date())
 
 const IPMA_WEATHER_QUERY = {
   queryKey: ['weather-caparica'],
   staleTime: 10 * 60 * 1000,
   queryFn: async () => {
-    const [seaData, cityData] = await Promise.all([
+    const todayStr = lisbonToday()
+    const [seaDay0, cityData] = await Promise.all([
       fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day0.json').then(r => r.json()),
       fetch('https://api.ipma.pt/open-data/forecast/meteorology/cities/daily/1110600.json').then(r => r.json()),
     ])
-    // Lisboa, costa (globalIdLocal 1111026) — closest forecast point to Costa da Caparica
+
+    // Durante a madrugada o ficheiro day0 ainda é o dia anterior (o IPMA só o
+    // atualiza de manhã) — nesse caso o dia de hoje está no ficheiro day1
+    let seaData = seaDay0
+    if (seaDay0.forecastDate !== todayStr) {
+      try {
+        const seaDay1 = await fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day1.json').then(r => r.json())
+        if (seaDay1.forecastDate === todayStr) seaData = seaDay1
+      } catch { /* mantém day0 como fallback */ }
+    }
+
+    // Lisboa, costa (globalIdLocal 1111026) — ponto de previsão ao largo da Costa da Caparica
     const sea   = seaData.data?.find(d => d.globalIdLocal === 1111026)
-    const today = cityData.data?.[0]
+    // Selecionar o dia certo pela data em vez de assumir que data[0] é hoje
+    const today = cityData.data?.find(d => d.forecastDate === todayStr) ?? cityData.data?.[0]
     return {
       tMin:           today ? parseFloat(today.tMin) : null,
       tMax:           today ? parseFloat(today.tMax) : null,
@@ -51,7 +81,6 @@ function AdminDashboardOverview() {
   const { data: stats, isLoading } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: async () => {
-      const api = (await import('../services/api')).default
       const res = await api.get('/admin/stats')
       return res.data.data
     },
@@ -95,8 +124,8 @@ function AdminDashboardOverview() {
 
       {/* Global Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
-        {statCards.map(({ label, value, icon: Icon, color, bg, pulse }) => (
-          <div key={label} className="bg-white rounded-xl border border-gray-100 p-4 hover:shadow-sm transition-shadow">
+        {statCards.map(({ label, value, icon: Icon, color, bg, pulse }, i) => (
+          <div key={label} className={`bg-white rounded-xl border border-gray-100 p-4 hover-lift animate-fadeInUp stagger-${i + 1}`}>
             <div className="flex items-center gap-2 mb-2">
               <div className={`w-8 h-8 ${bg} rounded-lg flex items-center justify-center relative`}>
                 <Icon size={16} className={color} />
@@ -189,12 +218,24 @@ function AdminDashboardOverview() {
 }
 
 function Dashboard() {
-  const queryClient = useQueryClient()
   const { user } = useAuthStore()
 
-  // Admin sees a completely different overview
+  // Admin and lifeguard see completely different overviews
   if (user?.role === 'admin') return <AdminDashboardOverview user={user} />
+  if (user?.role === 'lifeguard') {
+    // Lifeguards por aprovar não têm acesso a dados de outros surfistas
+    if (!user.isApproved) return <UserDashboard user={user} pendingLifeguard />
+    // Aprovados têm o Posto de Vigilância numa rota dedicada
+    return <Navigate to="/lifeguard" replace />
+  }
 
+  return <UserDashboard user={user} />
+}
+
+// Separado do Dashboard para não violar as Rules of Hooks
+// (o early-return do admin não pode acontecer entre chamadas de hooks)
+function UserDashboard({ user, pendingLifeguard = false }) {
+  const queryClient = useQueryClient()
   const { activeSession, setActiveSession, clearActiveSession, livePosition, trailCoords } = useSessionStore()
   const [startModal, setStartModal] = useState(false)
   const [selectedFin, setSelectedFin] = useState('')
@@ -221,7 +262,7 @@ function Dashboard() {
     queryFn: zoneService.getAll,
   })
 
-  const { data: sessions = [] } = useQuery({
+  const { data: sessions = [], isError: sessionsError, refetch: refetchSessions } = useQuery({
     queryKey: ['sessions', { limit: 5 }],
     queryFn: () => sessionService.getAll({ limit: 5 }),
   })
@@ -262,15 +303,28 @@ function Dashboard() {
   const { data: weather, isLoading: weatherLoading } = useQuery(IPMA_WEATHER_QUERY)
 
   const stats = [
-    { label: 'Sessões', value: totalSessions, icon: FiActivity, color: 'text-cyan-500', bg: 'bg-cyan-50' },
-    { label: 'Distância Total', value: `${(totalDistance / 1000).toFixed(1)} km`, icon: FiNavigation, color: 'text-emerald-500', bg: 'bg-emerald-50' },
-    { label: 'Vel. Máxima', value: `${maxSpeed.toFixed(1)} km/h`, icon: FiZap, color: 'text-amber-500', bg: 'bg-amber-50' },
-    { label: 'Ondas', value: totalWaves, icon: FiCrosshair, color: 'text-violet-500', bg: 'bg-violet-50' },
+    { label: 'Sessões', value: totalSessions, decimals: 0, suffix: '', icon: FiActivity, color: 'text-cyan-500', bg: 'bg-cyan-50' },
+    { label: 'Distância Total', value: totalDistance / 1000, decimals: 1, suffix: ' km', icon: FiNavigation, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { label: 'Vel. Máxima', value: maxSpeed, decimals: 1, suffix: ' km/h', icon: FiZap, color: 'text-amber-500', bg: 'bg-amber-50' },
+    { label: 'Ondas', value: totalWaves, decimals: 0, suffix: '', icon: FiCrosshair, color: 'text-violet-500', bg: 'bg-violet-50' },
   ]
 
   return (
     <>
     <div className="animate-fadeInUp">
+      {/* Aviso: conta lifeguard à espera de aprovação */}
+      {pendingLifeguard && (
+        <div className="mb-6 flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl">
+          <FiShield size={16} className="text-amber-500 mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-amber-800">Conta de Nadador Salvador pendente</p>
+            <p className="text-xs text-amber-700 mt-0.5">
+              A tua conta aguarda aprovação de um administrador. Até lá tens acesso às funcionalidades de surfista.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Welcome + Start Session */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
@@ -299,6 +353,11 @@ function Dashboard() {
           </button>
         )}
       </div>
+
+      {/* Erro de carregamento das sessões (antes ficava silencioso) */}
+      {sessionsError && (
+        <ErrorBanner className="mb-6" message="Não foi possível carregar as tuas sessões." onRetry={refetchSessions} />
+      )}
 
       {/* Active Session Banner */}
       {activeSession && (
@@ -404,14 +463,16 @@ function Dashboard() {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        {stats.map(({ label, value, icon: Icon, color, bg }) => (
-          <div key={label} className="bg-white rounded-xl border border-gray-100 p-4 hover:shadow-sm transition-shadow">
+        {stats.map(({ label, value, decimals, suffix, icon: Icon, color, bg }, i) => (
+          <div key={label} className={`bg-white rounded-xl border border-gray-100 p-4 hover-lift animate-fadeInUp stagger-${i + 1}`}>
             <div className="flex items-center gap-3 mb-2">
               <div className={`w-9 h-9 ${bg} rounded-lg flex items-center justify-center`}>
                 <Icon size={18} className={color} />
               </div>
             </div>
-            <p className="text-2xl font-bold text-gray-900">{value}</p>
+            <p className="text-2xl font-bold text-gray-900">
+              <CountUpValue value={value} decimals={decimals} suffix={suffix} />
+            </p>
             <p className="text-xs text-gray-500 mt-0.5">{label}</p>
           </div>
         ))}
@@ -526,7 +587,7 @@ function Dashboard() {
           </select>
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Zona segura (opcional)</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Zona de vigilância (opcional)</label>
           <select
             value={selectedZone}
             onChange={(e) => setSelectedZone(e.target.value)}
@@ -537,7 +598,7 @@ function Dashboard() {
               <option key={zone.id} value={zone.id}>{zone.name}</option>
             ))}
           </select>
-          <p className="text-xs text-gray-400 mt-1">Recebes alertas se saíres da zona selecionada.</p>
+          <p className="text-xs text-gray-400 mt-1">Recebes um alerta se entrares na zona de perigo selecionada.</p>
         </div>
         {fins.length === 0 && (
           <p className="text-sm text-amber-600">Precisas de registar uma quilha primeiro.</p>

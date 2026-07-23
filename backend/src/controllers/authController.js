@@ -3,7 +3,8 @@ import { User } from '../models/index.js'
 
 const generateToken = (userId) => {
   return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    // 24h por omissão — um token roubado não deve valer uma semana
+    expiresIn: process.env.JWT_EXPIRES_IN || '24h',
   })
 }
 
@@ -16,7 +17,13 @@ export const register = async (req, res, next) => {
       return res.status(409).json({ success: false, message: 'Email já registado' })
     }
 
-    const user = await User.create({ name, email, password, phone, role: role || 'user' })
+    // Contas de nadador-salvador exigem aprovação de um admin antes de
+    // terem acesso a posições/contactos de outros surfistas
+    const user = await User.create({
+      name, email, password, phone,
+      role: role || 'user',
+      isApproved: role !== 'lifeguard',
+    })
     const token = generateToken(user.id)
 
     res.status(201).json({

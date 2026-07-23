@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { authenticate, authorize } from '../middleware/auth.js'
-import { getStats, getAllUsers, getAllFins, getAllZones } from '../controllers/adminController.js'
+import { getStats, getAllUsers, getAllFins, getAllZones, updateUserStatus } from '../controllers/adminController.js'
 
 const router = Router()
 
@@ -9,6 +9,7 @@ router.use(authenticate, authorize('admin'))
 
 router.get('/stats', getStats)
 router.get('/users', getAllUsers)
+router.put('/users/:id', updateUserStatus)
 router.get('/fins', getAllFins)
 router.get('/zones', getAllZones)
 

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
 import useAuthStore from './stores/useAuthStore'
 import ErrorBoundary from './components/common/ErrorBoundary'
@@ -10,18 +10,29 @@ import MainLayout from './components/layouts/MainLayout'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import RoleRoute from './components/auth/RoleRoute'
 
-// Pages
+// Public pages (eager — primeiro paint rápido)
 import LandingPage from './pages/LandingPage'
 import Login from './pages/Login'
 import Register from './pages/Register'
-import Dashboard from './pages/Dashboard'
-import Sessions from './pages/Sessions'
-import SessionDetail from './pages/SessionDetail'
-import SafeZones from './pages/SafeZones'
-import Fins from './pages/Fins'
-import Profile from './pages/Profile'
-import AdminDashboard from './pages/AdminDashboard'
-import Statistics from './pages/Statistics'
+
+// Protected pages (lazy — code-splitting; os mapas pesam ~700kB no bundle)
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Sessions = lazy(() => import('./pages/Sessions'))
+const SessionDetail = lazy(() => import('./pages/SessionDetail'))
+const SafeZones = lazy(() => import('./pages/SafeZones'))
+const Fins = lazy(() => import('./pages/Fins'))
+const Profile = lazy(() => import('./pages/Profile'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const LifeguardDashboard = lazy(() => import('./pages/LifeguardDashboard'))
+const Statistics = lazy(() => import('./pages/Statistics'))
+
+function PageFallback() {
+  return (
+    <div className="flex items-center justify-center h-64">
+      <div className="w-8 h-8 border-4 border-gray-200 border-t-cyan-500 rounded-full animate-spin" />
+    </div>
+  )
+}
 
 function App() {
   const loadUser = useAuthStore((s) => s.loadUser)
@@ -47,18 +58,30 @@ function App() {
             </ProtectedRoute>
           }
         >
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/sessions" element={<Sessions />} />
-          <Route path="/sessions/:id" element={<SessionDetail />} />
-          <Route path="/zones" element={<SafeZones />} />
-          <Route path="/fins" element={<Fins />} />
-          <Route path="/statistics" element={<Statistics />} />
-          <Route path="/profile" element={<Profile />} />
+          <Route path="/dashboard" element={<Suspense fallback={<PageFallback />}><Dashboard /></Suspense>} />
+          <Route path="/sessions" element={<Suspense fallback={<PageFallback />}><Sessions /></Suspense>} />
+          <Route path="/sessions/:id" element={<Suspense fallback={<PageFallback />}><SessionDetail /></Suspense>} />
+          <Route path="/zones" element={<Suspense fallback={<PageFallback />}><SafeZones /></Suspense>} />
+          <Route path="/fins" element={<Suspense fallback={<PageFallback />}><Fins /></Suspense>} />
+          <Route path="/statistics" element={<Suspense fallback={<PageFallback />}><Statistics /></Suspense>} />
+          <Route path="/profile" element={<Suspense fallback={<PageFallback />}><Profile /></Suspense>} />
+          <Route
+            path="/lifeguard"
+            element={
+              <RoleRoute roles={['lifeguard', 'admin']}>
+                <Suspense fallback={<PageFallback />}>
+                  <LifeguardDashboard />
+                </Suspense>
+              </RoleRoute>
+            }
+          />
           <Route
             path="/admin"
             element={
               <RoleRoute roles={['admin']}>
-                <AdminDashboard />
+                <Suspense fallback={<PageFallback />}>
+                  <AdminDashboard />
+                </Suspense>
               </RoleRoute>
             }
           />

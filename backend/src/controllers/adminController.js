@@ -34,6 +34,28 @@ export const getAllUsers = async (req, res, next) => {
   }
 }
 
+// PUT /api/admin/users/:id — aprovar lifeguard e/ou ativar/desativar conta
+export const updateUserStatus = async (req, res, next) => {
+  try {
+    const user = await User.findByPk(req.params.id)
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Utilizador não encontrado' })
+    }
+    if (user.role === 'admin' && user.id !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Não podes alterar outro administrador' })
+    }
+
+    const updates = {}
+    if (typeof req.body.isApproved === 'boolean') updates.isApproved = req.body.isApproved
+    if (typeof req.body.isActive === 'boolean') updates.isActive = req.body.isActive
+    await user.update(updates)
+
+    res.json({ success: true, data: { user: user.toSafeJSON() } })
+  } catch (error) {
+    next(error)
+  }
+}
+
 // GET /api/admin/fins
 export const getAllFins = async (req, res, next) => {
   try {

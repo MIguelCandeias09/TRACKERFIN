@@ -23,8 +23,14 @@ const BASE      = 'http://localhost:3000/api'
 const M2M_KEY   = 'dev_m2m_key_change_in_production'
 const EMAIL     = 'candeias@teste.com'
 const PASSWORD  = '123456'
-const INTERVAL  = 2000     // ms entre pontos GPS (2 segundos)
+const INTERVAL  = 2000     // ms entre pontos GPS (cadência real do módulo GPS)
 const ITERATIONS = 1       // número de sessões a simular
+
+// Emula o ESP32: acumula BATCH_SIZE pontos (≈10s) e envia a lista de uma vez, de 10 em 10s.
+// Cada ponto leva timestamp + velocidade; o batch leva a bateria atual da quilha.
+const BATCH_SIZE    = 5
+const BATTERY_START = 92    // % inicial (mete <16 para testares o alerta low_battery)
+const BATTERY_DECAY = 0.5   // % perdido por batch
 
 /**
  * Caminho GPS da simulação.
@@ -38,21 +44,50 @@ const ITERATIONS = 1       // número de sessões a simular
  * Pontos fora (largo):   lon < -9.256 ou lon > -9.237
  */
 const GPS_PATH = [
-  // [lat,      lon,      label]
-  [38.6408, -9.2440,  'A remar (paddle out)'],
-  [38.6400, -9.2465,  'Zona de espera (lineup)'],
-  [38.6395, -9.2480,  'A aguardar onda'],
-  [38.6398, -9.2458,  '🌊 Onda #1 — início'],
-  [38.6405, -9.2430,  '🌊 Onda #1 — pico de velocidade'],
-  [38.6412, -9.2400,  '🌊 Onda #1 — saída'],
-  [38.6405, -9.2440,  'A remar de volta'],
-  [38.6396, -9.2480,  'Lineup de novo'],
-  [38.6385, -9.2530,  '⚠ A derivar para o largo'],
-  [38.6374, -9.2570,  '🚨 FORA DA ZONA SEGURA'],
-  [38.6368, -9.2590,  '🚨 Ainda fora da zona'],
-  [38.6380, -9.2520,  'A regressar'],
-  [38.6395, -9.2465,  'De volta ao lineup'],
-  [38.6403, -9.2425,  '🌊 Onda #2 — saída para praia'],
+  // ── Entrada na água (junto ao pontão norte da CDS) ──
+  [38.645200, -9.237800, 'Na praia, junto ao pontão'],
+  [38.645050, -9.238100, 'A entrar na água'],
+  [38.644850, -9.238500, 'Água pela cintura'],
+
+  // ── Paddle out (a remar para o largo, canal junto ao pontão) ──
+  [38.644600, -9.238950, 'Paddle out — no canal'],
+  [38.644350, -9.239400, 'Paddle out — a passar rebentação'],
+  [38.644100, -9.239900, 'Paddle out — quase no lineup'],
+
+  // ── No lineup (à espera de ondas, entre pontões) ──
+  [38.643850, -9.240400, 'No lineup — à espera'],
+  [38.643700, -9.240700, 'A posicionar para a série'],
+
+  // ── Onda #1 — direita curta no pontão ──
+  [38.643850, -9.240200, '🌊 Onda #1 — take-off'],
+  [38.644000, -9.239700, '🌊 Onda #1 — parede'],
+  [38.644150, -9.239200, '🌊 Onda #1 — cutback'],
+  [38.644300, -9.238800, '🌊 Onda #1 — saída'],
+
+  // ── Volta ao lineup (a remar de novo) ──
+  [38.644100, -9.239300, 'A remar de volta'],
+  [38.643800, -9.239900, 'No canal, a subir'],
+  [38.643500, -9.240500, 'De volta ao lineup'],
+
+  // ── Deriva para sul (entre ondas, corrente lateral) ──
+  [38.643200, -9.240800, 'A derivar para sul'],
+  [38.642900, -9.241200, 'Mais ao largo'],
+  [38.642600, -9.241700, 'Ponto mais ao largo'],
+
+  // ── Onda #2 — esquerda longa (a melhor da sessão) ──
+  [38.642800, -9.241100, '🌊 Onda #2 — drop!'],
+  [38.643050, -9.240500, '🌊 Onda #2 — bottom turn'],
+  [38.643300, -9.239800, '🌊 Onda #2 — na parede'],
+  [38.643550, -9.239200, '🌊 Onda #2 — tubo!'],
+  [38.643800, -9.238600, '🌊 Onda #2 — saída na espuma'],
+
+  // ── Onda #3 — curta, perto da praia ──
+  [38.643950, -9.238400, '🌊 Onda #3 — espuma até à praia'],
+  [38.644100, -9.238100, '🌊 Onda #3 — fim'],
+
+  // ── Regresso à praia ──
+  [38.644300, -9.237900, 'A caminhar para a areia'],
+  [38.644500, -9.237700, 'Na praia — sessão terminada'],
 ]
 
 // ============================================================
@@ -68,6 +103,48 @@ const err  = msg => console.log(`  \x1b[31m✗\x1b[0m ${msg}`)
 const info = msg => console.log(`    ${msg}`)
 const sep  = ()  => console.log(`  ${'─'.repeat(56)}`)
 const head = msg => console.log(`\n\x1b[1m${msg}\x1b[0m`)
+
+/** Distância em metros entre dois pontos GPS (Haversine). */
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000
+  const toRad = d => d * Math.PI / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a = Math.sin(dLat / 2) ** 2
+          + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+/**
+ * Interpola pontos intermédios entre os waypoints do GPS_PATH para que a
+ * distância entre pontos consecutivos não ultrapasse maxDist metros.
+ * O label do waypoint original vai para o primeiro ponto do segmento.
+ */
+function interpolatePoints(path, maxDist = 10) {
+  const result = []
+  for (let i = 0; i < path.length; i++) {
+    const [lat1, lon1, label = ''] = path[i]
+    result.push([lat1, lon1, label])
+    if (i === path.length - 1) break
+    const [lat2, lon2] = path[i + 1]
+    const dist = haversine(lat1, lon1, lat2, lon2)
+    const steps = Math.floor(dist / maxDist)
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps
+      result.push([lat1 + t * (lat2 - lat1), lon1 + t * (lon2 - lon1), ''])
+    }
+  }
+  return result
+}
+
+/** Velocidade (km/h) entre dois pontos, dado o intervalo em segundos. */
+function speedKmh(lat1, lon1, lat2, lon2, dtSec) {
+  if (!dtSec) return 0
+  return (haversine(lat1, lon1, lat2, lon2) / dtSec) * 3.6
+}
+
+// Expande os waypoints em pontos com ~10 m de espaçamento (GPS realista a 2s)
+const ROUTE = interpolatePoints(GPS_PATH, 10)
 
 async function api(method, path, body, token) {
   const headers = { 'Content-Type': 'application/json' }
@@ -114,25 +191,46 @@ async function runSession(token, fin, zone, iteration, total) {
     return null
   }
 
-  head(`── GPS tracking (${GPS_PATH.length} pontos, ${INTERVAL / 1000}s entre pontos)`)
+  head(`── GPS tracking em batch (${GPS_PATH.length} waypoints → ${ROUTE.length} pontos, ${BATCH_SIZE} pontos/${BATCH_SIZE * INTERVAL / 1000}s)`)
   sep()
 
   let alertCount = 0
-  for (let i = 0; i < GPS_PATH.length; i++) {
-    const [lat, lon, label = ''] = GPS_PATH[i]
-    const r = await m2m({ finUid: fin.finUid, latitude: lat, longitude: lon })
+  let battery = BATTERY_START
+  let clockMs = Date.now()
+
+  for (let i = 0; i < ROUTE.length; i += BATCH_SIZE) {
+    const slice = ROUTE.slice(i, i + BATCH_SIZE)
+    const points = slice.map(([lat, lon], j) => {
+      const idx = i + j
+      const prev = idx > 0 ? ROUTE[idx - 1] : null
+      const speed = prev ? speedKmh(prev[0], prev[1], lat, lon, INTERVAL / 1000) : 0
+      return {
+        latitude: lat,
+        longitude: lon,
+        timestamp: new Date(clockMs + j * INTERVAL).toISOString(),
+        speed: +speed.toFixed(2),
+      }
+    })
+    clockMs += slice.length * INTERVAL
+    battery = Math.max(0, +(battery - BATTERY_DECAY).toFixed(1))
+
+    const r = await m2m({ finUid: fin.finUid, batteryLevel: Math.round(battery), points })
 
     if (r.success) {
       const violations = r.data?.violations || 0
       alertCount += violations
-      const tag = violations > 0 ? `\x1b[33m⚠\x1b[0m` : `\x1b[32m✓\x1b[0m`
+      slice.forEach(([, , label], j) => {
+        if (label) info(`[${pad(i + j + 1, ROUTE.length)}/${ROUTE.length}] ${label}`)
+      })
+      const tag   = violations > 0 ? `\x1b[33m⚠\x1b[0m` : `\x1b[32m✓\x1b[0m`
       const extra = violations > 0 ? ` \x1b[33m→ 🚨 ${violations} alerta(s)\x1b[0m` : ''
-      console.log(`  ${tag} [${pad(i + 1, GPS_PATH.length)}/${GPS_PATH.length}] ${label || `${lat}, ${lon}`}${extra}`)
+      const bat   = r.data?.batteryAlert ? ` \x1b[31m🔋 bateria fraca!\x1b[0m` : ''
+      console.log(`  ${tag} batch ${Math.floor(i / BATCH_SIZE) + 1} — ${r.data?.stored ?? slice.length} pontos · bateria ${Math.round(battery)}%${extra}${bat}`)
     } else {
-      err(`[${pad(i + 1, GPS_PATH.length)}] Erro M2M: ${r.message}`)
+      err(`batch @${i}: Erro M2M: ${r.message}`)
     }
 
-    if (i < GPS_PATH.length - 1) await sleep(INTERVAL)
+    if (i + BATCH_SIZE < ROUTE.length) await sleep(BATCH_SIZE * INTERVAL)
   }
 
   info(`Alertas disparados nesta sessão: ${alertCount}`)
@@ -194,7 +292,7 @@ async function runSession(token, fin, zone, iteration, total) {
 async function main() {
   console.log('\n\x1b[1m\x1b[36m  TrackerFin — Simulação de Sessão de Surf\x1b[0m')
   console.log(`  Costa da Caparica · ${new Date().toLocaleString('pt-PT')}`)
-  console.log(`  Configuração: ${GPS_PATH.length} pontos GPS · ${INTERVAL / 1000}s entre pontos · ${ITERATIONS} iteração(ões)\n`)
+  console.log(`  Configuração: ${GPS_PATH.length} waypoints → ${ROUTE.length} pontos · ${INTERVAL / 1000}s entre pontos · ${ITERATIONS} iteração(ões)\n`)
 
   // ── Login ──────────────────────────────────────────────────
   head('1. Autenticação')

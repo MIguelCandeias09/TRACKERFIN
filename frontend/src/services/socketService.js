@@ -30,6 +30,8 @@ const socketService = {
     socket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
       autoConnect: true,
+      // O backend valida este JWT no handshake — sem ele a ligação é recusada
+      auth: { token: localStorage.getItem('token') },
     })
 
     socket.on('connect', () => {
@@ -65,12 +67,21 @@ const socketService = {
 
   getSocket: () => socket,
 
-  // Join the user room to receive alerts
-  joinUser: (userId) => {
+  // Join the user room to receive alerts (o servidor usa o ID do token, não este)
+  joinUser: () => {
     if (socket?.connected) {
-      socket.emit('user:join', userId)
+      socket.emit('user:join')
     } else if (socket) {
-      socket.once('connect', () => socket.emit('user:join', userId))
+      socket.once('connect', () => socket.emit('user:join'))
+    }
+  },
+
+  // Lifeguards/admins join a shared room to receive all danger-zone alerts
+  joinLifeguard: () => {
+    if (socket?.connected) {
+      socket.emit('lifeguard:join')
+    } else if (socket) {
+      socket.once('connect', () => socket.emit('lifeguard:join'))
     }
   },
 
@@ -91,7 +102,8 @@ const socketService = {
 
   // Event listeners — safe to call before or after connect()
   onTrackingUpdate: (callback) => safeOn('tracking:update', callback),
-  onZoneAlert: (callback) => safeOn('alert:zone_exit', callback),
+  onZoneAlert: (callback) => safeOn('alert:zone_enter', callback),
+  onLowBattery: (callback) => safeOn('alert:low_battery', callback),
   onSessionStarted: (callback) => safeOn('session:started', callback),
   onSessionEnded: (callback) => safeOn('session:ended', callback),
 }

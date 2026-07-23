@@ -21,8 +21,9 @@ export const isPointInZone = async (longitude, latitude, zoneId) => {
 }
 
 /**
- * Check a point against all active safe zones for a session.
- * Returns zones where the point is OUTSIDE the polygon (violations).
+ * Check a point against all active danger zones for a session.
+ * Returns zones where the point is INSIDE the polygon (violations).
+ * The polygon represents a danger zone — alert when the surfer enters it.
  */
 export const checkZoneViolations = async (longitude, latitude, sessionId) => {
   const violations = await sequelize.query(
@@ -32,7 +33,7 @@ export const checkZoneViolations = async (longitude, latitude, sessionId) => {
     WHERE s.id = :sessionId
       AND sz.is_active = true
       AND sz.alerts_enabled = true
-      AND NOT ST_Contains(
+      AND ST_Contains(
         sz.geometry,
         ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)
       )`,

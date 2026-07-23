@@ -43,8 +43,8 @@ function SafeZones() {
       <div className="flex items-start gap-2.5 px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl mb-4 text-xs text-blue-700">
         <FiInfo size={14} className="mt-0.5 flex-shrink-0 text-blue-500" />
         <p>
-          As zonas seguras são definidas pela TrackerFin e cobrem as principais praias de surf.
-          Quando inicias uma sessão, podes associar-te a uma zona — receberás alertas se saíres dos seus limites.
+          As zonas de perigo são definidas pela TrackerFin ao longo das principais praias de surf.
+          Quando inicias uma sessão, podes associar-te a uma zona — receberás um alerta se entrares na área de perigo.
         </p>
       </div>
 

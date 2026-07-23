@@ -1,17 +1,26 @@
 import { create } from 'zustand'
 import socketService from '../services/socketService'
 
-const useSocketStore = create((set, get) => ({
+const useSocketStore = create((set) => ({
   isConnected: false,
   lastTrackingUpdate: null,
 
-  connect: (userId) => {
+  connect: (user) => {
     const socket = socketService.connect()
+    // Só lifeguards aprovados (e admins) tentam entrar na sala partilhada —
+    // o servidor valida sempre do seu lado, isto evita apenas pedidos inúteis
+    const isLifeguard =
+      user?.role === 'admin' || (user?.role === 'lifeguard' && user?.isApproved)
+
+    // Join imediato (cobre o caso de o socket já estar ligado)
+    socketService.joinUser()
+    if (isLifeguard) socketService.joinLifeguard()
 
     socket.on('connect', () => {
       set({ isConnected: true })
-      // Auto-join user room for alerts
-      if (userId) socketService.joinUser(userId)
+      // Re-join das salas após (re)ligação — as salas perdem-se no reconnect
+      socketService.joinUser()
+      if (isLifeguard) socketService.joinLifeguard()
     })
 
     socket.on('disconnect', () => {

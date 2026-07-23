@@ -92,29 +92,67 @@ export const endSession = async (req, res, next) => {
       }
     }
 
+    // Estimar ondas apanhadas a partir de picos de velocidade:
+    // uma "onda" começa quando a velocidade sobe acima de WAVE_START_KMH,
+    // termina quando desce abaixo de WAVE_END_KMH, e só conta se durar >= WAVE_MIN_SEC
+    const WAVE_START_KMH = 12
+    const WAVE_END_KMH = 7
+    const WAVE_MIN_SEC = 3
+    let wavesCaught = 0
+    let waveStartAt = null
+    for (const p of points) {
+      if (p.speed == null) continue
+      if (waveStartAt === null && p.speed >= WAVE_START_KMH) {
+        waveStartAt = new Date(p.recordedAt)
+      } else if (waveStartAt !== null && p.speed < WAVE_END_KMH) {
+        const durationSec = (new Date(p.recordedAt) - waveStartAt) / 1000
+        if (durationSec >= WAVE_MIN_SEC) wavesCaught++
+        waveStartAt = null
+      }
+    }
+    // Onda ainda "aberta" no fim da sessão
+    if (waveStartAt !== null && points.length > 0) {
+      const lastAt = new Date(points[points.length - 1].recordedAt)
+      if ((lastAt - waveStartAt) / 1000 >= WAVE_MIN_SEC) wavesCaught++
+    }
+
     await session.update({
       endTime: new Date(),
       status: 'completed',
       totalDistance,
       maxSpeed,
       avgSpeed: speedCount > 0 ? totalSpeed / speedCount : 0,
+      wavesCaught,
     })
 
-    // Fetch weather conditions from IPMA (Lisboa costa + Almada — Costa da Caparica area)
+    // Fetch weather conditions from IPMA (Lisboa costa — Costa da Caparica area)
     try {
-      const WIND_CLASS_KMH = { 1: 10, 2: 25, 3: 50, 4: 75 }
+      // Pontos médios das classes IPMA: <15, 15–35, 35–55, >55 km/h
+      const WIND_CLASS_KMH = { 1: 8, 2: 25, 3: 45, 4: 65 }
       const DIR_TO_DEG = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SO: 225, SW: 225, O: 270, W: 270, NO: 315, NW: 315 }
+
+      // Data de hoje no fuso de Lisboa (o servidor pode estar em UTC)
+      const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(new Date())
 
       const [seaRes, cityRes] = await Promise.all([
         fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day0.json'),
         fetch('https://api.ipma.pt/open-data/forecast/meteorology/cities/daily/1110600.json'),
       ])
-      const seaData  = await seaRes.json()
+      let seaData  = await seaRes.json()
       const cityData = await cityRes.json()
+
+      // Durante a madrugada o day0 ainda é o dia anterior — usar o day1 nesse caso
+      if (seaData.forecastDate !== todayStr) {
+        try {
+          const day1 = await (await fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day1.json')).json()
+          if (day1.forecastDate === todayStr) seaData = day1
+        } catch { /* mantém day0 como fallback */ }
+      }
 
       // Lisboa, costa (globalIdLocal 1111026) — closest sea forecast to Costa da Caparica
       const sea   = seaData.data?.find(d => d.globalIdLocal === 1111026)
-      const today = cityData.data?.[0]
+      // Selecionar o dia certo pela data em vez de assumir que data[0] é hoje
+      const today = cityData.data?.find(d => d.forecastDate === todayStr) ?? cityData.data?.[0]
 
       await session.update({
         weatherTemp:       today ? (parseFloat(today.tMin) + parseFloat(today.tMax)) / 2 : null,
@@ -199,8 +237,13 @@ export const getSession = async (req, res, next) => {
       include: [
         { model: Fin, as: 'fin', attributes: ['finUid', 'name'] },
         { model: SafeZone, as: 'safeZone', attributes: ['name', 'geometry'] },
-        { model: TrackingPoint, as: 'trackingPoints', order: [['recordedAt', 'ASC']] },
-        { model: Alert, as: 'alerts', order: [['createdAt', 'DESC']] },
+        { model: TrackingPoint, as: 'trackingPoints' },
+        { model: Alert, as: 'alerts' },
+      ],
+      // `order` dentro de include é ignorado pelo Sequelize — tem de ser top-level
+      order: [
+        [{ model: TrackingPoint, as: 'trackingPoints' }, 'recordedAt', 'ASC'],
+        [{ model: Alert, as: 'alerts' }, 'createdAt', 'DESC'],
       ],
     })
 

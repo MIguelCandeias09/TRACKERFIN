@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { FiUser, FiMail, FiPhone, FiLock, FiArrowRight } from 'react-icons/fi'
+import { FiUser, FiMail, FiPhone, FiLock, FiArrowRight, FiArrowLeft } from 'react-icons/fi'
 import useAuthStore from '../stores/useAuthStore'
 
 const ROLES = [
@@ -13,7 +13,7 @@ const ROLES = [
   {
     value: 'lifeguard',
     label: 'Nadador Salvador',
-    description: 'Supervisiona surfistas e gere zonas seguras.',
+    description: 'Supervisiona surfistas e recebe alertas em tempo real.',
     emoji: '🛟',
   },
 ]
@@ -51,28 +51,33 @@ function Register() {
   }
 
   return (
-    <div className="min-h-screen hero-gradient flex items-center justify-center p-4">
-      {/* Background atmosphere */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-24 -right-24 w-[500px] h-[500px] bg-cyan-500 rounded-full mix-blend-multiply filter blur-[120px] opacity-15" />
-        <div className="absolute -bottom-32 -left-32 w-[400px] h-[400px] bg-cyan-400 rounded-full mix-blend-multiply filter blur-[100px] opacity-10" />
+    <div className="min-h-screen ocean-hero grain flex flex-col items-center justify-center p-4 py-10">
+      {/* Voltar à landing */}
+      <div className="relative z-10 w-full max-w-md mb-4 animate-heroRise">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-cyan-300 transition-colors"
+        >
+          <FiArrowLeft size={14} />
+          Voltar à página inicial
+        </Link>
       </div>
 
-      <div className="relative w-full max-w-md">
-        <div className="bg-white rounded-2xl shadow-2xl p-8">
+      <div className="relative z-10 w-full max-w-md animate-heroRise delay-1">
+        <div className="bg-white rounded-3xl shadow-[0_24px_80px_-24px_rgba(0,180,216,0.35)] p-8 sm:p-10">
 
           {/* Logo */}
           <div className="text-center mb-6">
-            <div className="w-16 h-16 bg-[#0a1628] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md">
-              <img src="/logo.png" alt="TrackerFin" className="w-10 h-10 object-contain logo-white" />
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900">Criar conta</h1>
-            <p className="text-gray-500 text-sm mt-1">Junta-te ao TrackerFin e surfa com segurança</p>
+            <Link to="/" aria-label="TrackerFin — Início" className="inline-block mb-5">
+              <img src="/logo-wordmark-dark.png" alt="TrackerFin" className="h-9 w-auto mx-auto" />
+            </Link>
+            <h1 className="font-display text-2xl font-bold text-gray-900">Criar conta</h1>
+            <p className="text-gray-500 text-sm mt-1">Junta-te e surfa com segurança</p>
           </div>
 
           {/* Error */}
           {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl">
               {error}
             </div>
           )}
@@ -86,9 +91,9 @@ function Register() {
                   key={value}
                   type="button"
                   onClick={() => setRole(value)}
-                  className={`p-3.5 rounded-xl border-2 text-left transition-all ${
+                  className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
                     role === value
-                      ? 'border-cyan-500 bg-cyan-50'
+                      ? 'border-cyan-500 bg-cyan-50 shadow-[0_4px_16px_-6px_rgba(0,180,216,0.4)]'
                       : 'border-gray-200 hover:border-gray-300 bg-white'
                   }`}
                 >
@@ -100,6 +105,11 @@ function Register() {
                 </button>
               ))}
             </div>
+            {role === 'lifeguard' && (
+              <p className="text-xs text-amber-600 mt-2">
+                As contas de Nadador Salvador precisam de aprovação de um administrador antes de aceder aos dados dos surfistas.
+              </p>
+            )}
           </div>
 
           {/* Form */}
@@ -121,7 +131,7 @@ function Register() {
                     onChange={set(key)}
                     placeholder={placeholder}
                     required={required}
-                    className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                    className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent transition-shadow"
                   />
                 </div>
               </div>
@@ -130,10 +140,10 @@ function Register() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-2.5 mt-1 bg-cyan-500 text-white rounded-lg font-semibold text-sm hover:bg-cyan-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="group w-full flex items-center justify-center gap-2 py-3 mt-1 bg-cyan-500 text-white rounded-full font-semibold text-sm hover:bg-cyan-400 hover:shadow-[0_8px_24px_-8px_rgba(0,180,216,0.6)] disabled:opacity-50 disabled:cursor-not-allowed transition-all"
             >
               {loading ? 'A criar conta...' : 'Registar'}
-              {!loading && <FiArrowRight size={16} />}
+              {!loading && <FiArrowRight size={16} className="transition-transform group-hover:translate-x-1" />}
             </button>
           </form>
 

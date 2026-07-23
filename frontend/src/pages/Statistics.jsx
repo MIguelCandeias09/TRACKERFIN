@@ -124,8 +124,8 @@ function Statistics() {
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-        {statCards.map(({ label, value, sub, icon: Icon, color, bg }) => (
-          <div key={label} className="bg-white rounded-xl border border-gray-100 p-5">
+        {statCards.map(({ label, value, sub, icon: Icon, color, bg }, i) => (
+          <div key={label} className={`bg-white rounded-xl border border-gray-100 p-5 hover-lift animate-fadeInUp stagger-${i + 1}`}>
             <div className="flex items-center gap-2 mb-3">
               <div className={`w-9 h-9 ${bg} rounded-lg flex items-center justify-center`}>
                 <Icon size={18} className={color} />
@@ -160,8 +160,8 @@ function Statistics() {
                   </div>
                   {/* Bar */}
                   <div
-                    className="w-full bg-cyan-400 hover:bg-cyan-500 rounded-t-md transition-colors"
-                    style={{ height: `${Math.max(heightPct, 4)}%` }}
+                    className="w-full bg-cyan-400 hover:bg-cyan-500 rounded-t-md transition-colors animate-bar-grow"
+                    style={{ height: `${Math.max(heightPct, 4)}%`, animationDelay: `${i * 0.06}s` }}
                   />
                   {/* Label */}
                   <span className="text-[10px] text-gray-400 mt-1 truncate w-full text-center">{d.label}</span>

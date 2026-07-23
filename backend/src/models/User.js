@@ -46,6 +46,11 @@ const User = sequelize.define('User', {
     type: DataTypes.BOOLEAN,
     defaultValue: true,
   },
+  isApproved: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: true,
+    comment: 'Contas lifeguard nascem false e precisam de aprovação de um admin',
+  },
 }, {
   tableName: 'users',
   underscored: true,

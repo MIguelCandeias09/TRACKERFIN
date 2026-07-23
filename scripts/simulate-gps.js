@@ -18,7 +18,13 @@ const BASE     = 'http://localhost:3000/api'
 const M2M_KEY  = 'dev_m2m_key_change_in_production'
 const EMAIL    = 'candeias@teste.com'
 const PASSWORD = '123456'
-const INTERVAL = 2000   // ms entre pontos GPS
+const INTERVAL = 2000   // ms entre pontos GPS (cadência real do módulo GPS)
+
+// Emula o ESP32: acumula BATCH_SIZE pontos (BATCH_SIZE×INTERVAL ≈ 10s) e envia a lista
+// de uma vez, de 10 em 10s. Cada ponto leva timestamp + velocidade; o batch leva a bateria.
+const BATCH_SIZE     = 5
+const BATTERY_START  = 95    // % inicial (mete <16 para testares o alerta low_battery)
+const BATTERY_DECAY  = 0.5   // % perdido por batch
 
 /**
  * Caminho GPS — Costa da Caparica (coordenadas reais)
@@ -65,6 +71,48 @@ const info  = msg => console.log(`    ${msg}`)
 const sep   = ()  => console.log(`  ${'─'.repeat(56)}`)
 const head  = msg => console.log(`\n\x1b[1m${msg}\x1b[0m`)
 
+/** Distância em metros entre dois pontos GPS (Haversine). */
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000
+  const toRad = d => d * Math.PI / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a = Math.sin(dLat / 2) ** 2
+          + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+/**
+ * Interpola pontos intermédios entre os waypoints do GPS_PATH para que a
+ * distância entre pontos consecutivos não ultrapasse maxDist metros.
+ * O label do waypoint original vai para o primeiro ponto do segmento.
+ */
+function interpolatePoints(path, maxDist = 10) {
+  const result = []
+  for (let i = 0; i < path.length; i++) {
+    const [lat1, lon1, label = ''] = path[i]
+    result.push([lat1, lon1, label])
+    if (i === path.length - 1) break
+    const [lat2, lon2] = path[i + 1]
+    const dist = haversine(lat1, lon1, lat2, lon2)
+    const steps = Math.floor(dist / maxDist)
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps
+      result.push([lat1 + t * (lat2 - lat1), lon1 + t * (lon2 - lon1), ''])
+    }
+  }
+  return result
+}
+
+/** Velocidade (km/h) entre dois pontos, dado o intervalo em segundos. */
+function speedKmh(lat1, lon1, lat2, lon2, dtSec) {
+  if (!dtSec) return 0
+  return (haversine(lat1, lon1, lat2, lon2) / dtSec) * 3.6
+}
+
+// Expande os waypoints em pontos com ~10 m de espaçamento (GPS realista a 2s)
+const ROUTE = interpolatePoints(GPS_PATH, 10)
+
 async function api(method, path, body, token) {
   const headers = { 'Content-Type': 'application/json' }
   if (token) headers['Authorization'] = `Bearer ${token}`
@@ -92,7 +140,7 @@ async function m2m(body) {
 
 async function main() {
   console.log('\n\x1b[1m\x1b[36m  TrackerFin — GPS ao Vivo\x1b[0m')
-  console.log(`  ${new Date().toLocaleString('pt-PT')} · ${GPS_PATH.length} pontos · ${INTERVAL / 1000}s por ponto\n`)
+  console.log(`  ${new Date().toLocaleString('pt-PT')} · ${GPS_PATH.length} waypoints → ${ROUTE.length} pontos · ${INTERVAL / 1000}s por ponto\n`)
 
   // 1. Login
   head('1. Autenticação')
@@ -149,31 +197,53 @@ async function main() {
   info(`Zona:   ${session.safeZone?.name || '(sem zona segura)'}`)
   info(`→ Abre o dashboard: \x1b[36mhttp://localhost:5173/dashboard\x1b[0m`)
 
-  // 3. Send GPS points
-  head('3. A enviar pontos GPS')
+  // 3. Send GPS points in batches (emula o ESP32: ~10s de pontos por envio LoRa)
+  head(`3. A enviar pontos GPS em batch (${BATCH_SIZE} pontos / ${BATCH_SIZE * INTERVAL / 1000}s)`)
   sep()
 
   let alertCount = 0
-  for (let i = 0; i < GPS_PATH.length; i++) {
-    const [lat, lon, label = `${lat}, ${lon}`] = GPS_PATH[i]
-    const r = await m2m({ finUid: fin.finUid, latitude: lat, longitude: lon })
+  let battery = BATTERY_START
+  let clockMs = Date.now()
+
+  for (let i = 0; i < ROUTE.length; i += BATCH_SIZE) {
+    const slice = ROUTE.slice(i, i + BATCH_SIZE)
+    const points = slice.map(([lat, lon], j) => {
+      const idx = i + j
+      const prev = idx > 0 ? ROUTE[idx - 1] : null
+      const speed = prev ? speedKmh(prev[0], prev[1], lat, lon, INTERVAL / 1000) : 0
+      return {
+        latitude: lat,
+        longitude: lon,
+        timestamp: new Date(clockMs + j * INTERVAL).toISOString(),
+        speed: +speed.toFixed(2),
+      }
+    })
+    clockMs += slice.length * INTERVAL
+    battery = Math.max(0, +(battery - BATTERY_DECAY).toFixed(1))
+
+    const r = await m2m({ finUid: fin.finUid, batteryLevel: Math.round(battery), points })
 
     if (r.success) {
       const v = r.data?.violations || 0
       alertCount += v
+      // Lista os waypoints com label deste batch
+      slice.forEach(([, , label], j) => {
+        if (label) info(`[${pad(i + j + 1, ROUTE.length)}/${ROUTE.length}] ${label}`)
+      })
       const icon  = v > 0 ? `\x1b[33m⚠\x1b[0m` : `\x1b[32m✓\x1b[0m`
       const extra = v > 0 ? `  \x1b[33m🚨 ${v} alerta(s)\x1b[0m` : ''
-      console.log(`  ${icon} [${pad(i + 1, GPS_PATH.length)}/${GPS_PATH.length}] ${label}${extra}`)
+      const bat   = r.data?.batteryAlert ? ` \x1b[31m🔋 bateria fraca!\x1b[0m` : ''
+      console.log(`  ${icon} batch ${Math.floor(i / BATCH_SIZE) + 1} — ${r.data?.stored ?? slice.length} pontos · bateria ${Math.round(battery)}%${extra}${bat}`)
     } else {
-      err(`[${pad(i + 1, GPS_PATH.length)}] Erro: ${r.message}`)
+      err(`batch @${i}: ${r.message}`)
     }
 
-    if (i < GPS_PATH.length - 1) await sleep(INTERVAL)
+    if (i + BATCH_SIZE < ROUTE.length) await sleep(BATCH_SIZE * INTERVAL)
   }
 
   head('4. Concluído')
   sep()
-  ok(`${GPS_PATH.length} pontos GPS enviados · ${alertCount} alerta(s) disparado(s)`)
+  ok(`${ROUTE.length} pontos GPS enviados (${GPS_PATH.length} waypoints) · ${alertCount} alerta(s) disparado(s)`)
   console.log()
   warn('Termina a sessão no frontend quando quiseres ver as métricas finais.')
   info(`Sessão: \x1b[36mhttp://localhost:5173/sessions/${session.id}\x1b[0m`)

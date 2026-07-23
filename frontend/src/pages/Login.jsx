@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { FiMail, FiLock, FiArrowRight } from 'react-icons/fi'
+import { FiMail, FiLock, FiArrowRight, FiArrowLeft } from 'react-icons/fi'
 import useAuthStore from '../stores/useAuthStore'
 
 function Login() {
@@ -26,27 +26,32 @@ function Login() {
   }
 
   return (
-    <div className="min-h-screen hero-gradient flex items-center justify-center p-4">
-      {/* Background blobs */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-400 rounded-full mix-blend-multiply filter blur-3xl opacity-20" />
-        <div className="absolute bottom-0 left-0 w-96 h-96 bg-cyan-400 rounded-full mix-blend-multiply filter blur-3xl opacity-10" />
+    <div className="min-h-screen ocean-hero grain flex flex-col items-center justify-center p-4">
+      {/* Voltar à landing */}
+      <div className="relative z-10 w-full max-w-md mb-4 animate-heroRise">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-cyan-300 transition-colors"
+        >
+          <FiArrowLeft size={14} />
+          Voltar à página inicial
+        </Link>
       </div>
 
-      <div className="relative w-full max-w-md">
-        <div className="bg-white rounded-2xl shadow-2xl p-8">
+      <div className="relative z-10 w-full max-w-md animate-heroRise delay-1">
+        <div className="bg-white rounded-3xl shadow-[0_24px_80px_-24px_rgba(0,180,216,0.35)] p-8 sm:p-10">
           {/* Logo */}
           <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-[#0a1628] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md">
-              <img src="/logo.png" alt="TrackerFin" className="w-10 h-10 object-contain logo-white" />
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900">Bem-vindo de volta</h1>
-            <p className="text-gray-500 text-sm mt-1">Entra na tua conta TrackerFin</p>
+            <Link to="/" aria-label="TrackerFin — Início" className="inline-block mb-5">
+              <img src="/logo-wordmark-dark.png" alt="TrackerFin" className="h-9 w-auto mx-auto" />
+            </Link>
+            <h1 className="font-display text-2xl font-bold text-gray-900">Bem-vindo de volta</h1>
+            <p className="text-gray-500 text-sm mt-1">Entra na tua conta para continuar</p>
           </div>
 
           {/* Error */}
           {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl">
               {error}
             </div>
           )}
@@ -63,7 +68,7 @@ function Login() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="email@exemplo.com"
                   required
-                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent transition-shadow"
                 />
               </div>
             </div>
@@ -78,7 +83,7 @@ function Login() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent transition-shadow"
                 />
               </div>
             </div>
@@ -86,10 +91,10 @@ function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-2.5 bg-cyan-500 text-white rounded-lg font-semibold text-sm hover:bg-cyan-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="group w-full flex items-center justify-center gap-2 py-3 bg-cyan-500 text-white rounded-full font-semibold text-sm hover:bg-cyan-400 hover:shadow-[0_8px_24px_-8px_rgba(0,180,216,0.6)] disabled:opacity-50 disabled:cursor-not-allowed transition-all"
             >
               {loading ? 'A entrar...' : 'Entrar'}
-              {!loading && <FiArrowRight size={16} />}
+              {!loading && <FiArrowRight size={16} className="transition-transform group-hover:translate-x-1" />}
             </button>
           </form>
 
@@ -99,14 +104,14 @@ function Login() {
               <div className="w-full border-t border-gray-200" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="px-2 bg-white text-gray-400">Novo em TrackerFin?</span>
+              <span className="px-2 bg-white text-gray-400">Novo no TrackerFin?</span>
             </div>
           </div>
 
           {/* Register link */}
           <Link
             to="/register"
-            className="block w-full text-center py-2.5 border border-gray-300 text-gray-700 rounded-lg font-medium text-sm hover:bg-gray-50 transition-colors"
+            className="block w-full text-center py-2.5 border border-gray-300 text-gray-700 rounded-full font-medium text-sm hover:border-cyan-400 hover:text-cyan-600 transition-colors"
           >
             Criar Conta
           </Link>

@@ -42,7 +42,7 @@ function Profile() {
     setError('')
     setSuccess('')
     try {
-      await updateProfile({ name: form.name, phone: form.phone || undefined })
+      await updateProfile({ name: form.name, phone: form.phone })
       setSuccess('Perfil atualizado com sucesso.')
       setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
@@ -83,10 +83,11 @@ function Profile() {
     setEmergencyError('')
     setEmergencySuccess('')
     try {
+      // Enviar string vazia (e não undefined) para permitir limpar o contacto
       await updateProfile({
-        emergencyContactName: emergencyForm.emergencyContactName || undefined,
-        emergencyContactPhone: emergencyForm.emergencyContactPhone || undefined,
-        emergencyContactEmail: emergencyForm.emergencyContactEmail || undefined,
+        emergencyContactName: emergencyForm.emergencyContactName,
+        emergencyContactPhone: emergencyForm.emergencyContactPhone,
+        emergencyContactEmail: emergencyForm.emergencyContactEmail,
       })
       setEmergencySuccess('Contacto de emergência atualizado.')
       setTimeout(() => setEmergencySuccess(''), 3000)
@@ -245,7 +246,7 @@ function Profile() {
             <h3 className="font-semibold text-gray-900 text-sm">Contacto de Emergência</h3>
           </div>
           <p className="text-xs text-gray-400 mb-5">
-            Em caso de alerta fora da zona segura, este contacto poderá ser notificado.
+            Em caso de alerta de zona de perigo, este contacto poderá ser notificado.
           </p>
 
           {emergencySuccess && (
