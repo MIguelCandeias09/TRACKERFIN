@@ -6,7 +6,7 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password123
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-password123}
       POSTGRES_DB: trackerfin
     ports:
       - "5432:5432"
@@ -22,17 +22,21 @@ services:
     ports:
       - "3000:3000"
     environment:
+      # Valores por omissão para DESENVOLVIMENTO local. Para produção, cria um
+      # .env na raiz (lido automaticamente pelo compose) com segredos fortes —
+      # o backend recusa arrancar em produção com valores por omissão.
       - DB_HOST=db
       - DB_PORT=5432
       - DB_USER=postgres
-      - DB_PASSWORD=password123
+      - DB_PASSWORD=${DB_PASSWORD:-password123}
       - DB_NAME=trackerfin
       - PORT=3000
-      - NODE_ENV=development
-      - FRONTEND_URL=http://localhost:5173
-      - JWT_SECRET=dev_secret_change_in_production
-      - JWT_EXPIRES_IN=24h
-      - M2M_API_KEY=dev_m2m_key_change_in_production
+      - NODE_ENV=${NODE_ENV:-development}
+      - DB_SYNC_ALTER=${DB_SYNC_ALTER:-true}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - JWT_SECRET=${JWT_SECRET:-dev_secret_change_in_production}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-24h}
+      - M2M_API_KEY=${M2M_API_KEY:-dev_m2m_key_change_in_production}
     depends_on:
       - db
     volumes:

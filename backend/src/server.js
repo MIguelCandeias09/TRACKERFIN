@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit'
 import jwt from 'jsonwebtoken'
 import dotenv from 'dotenv'
 import { connectDB } from './config/database.js'
+import { validateSecrets } from './config/validateSecrets.js'
 import { errorHandler } from './middleware/errorHandler.js'
 
 // Import models (triggers association setup)
@@ -26,13 +27,14 @@ import { seedGlobalZones } from './data/seedZones.js'
 
 dotenv.config()
 
-// Fail fast: sem JWT_SECRET o login rebentava com um 500 pouco claro
-if (!process.env.JWT_SECRET) {
-  console.error('❌ JWT_SECRET não está definido no .env — o servidor não pode arrancar sem ele.')
+// Validação de segredos: em produção recusa arrancar com segredos fracos/por omissão;
+// em desenvolvimento apenas avisa (ver config/validateSecrets.js).
+const { fatal: secretErrors, warnings: secretWarnings } = validateSecrets()
+for (const w of secretWarnings) console.warn(`⚠️  ${w}`)
+if (secretErrors.length > 0) {
+  console.error('❌ Configuração de segredos inválida — o servidor não pode arrancar:')
+  for (const e of secretErrors) console.error(`   • ${e}`)
   process.exit(1)
-}
-if (!process.env.M2M_API_KEY) {
-  console.warn('⚠️  M2M_API_KEY não definido — o endpoint de tracking M2M vai rejeitar todos os pedidos.')
 }
 
 const app = express()

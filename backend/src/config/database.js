@@ -20,7 +20,7 @@ const sequelize = new Sequelize(
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export const connectDB = async () => {
+export const connectDB = async ({ sync = true } = {}) => {
   const maxRetries = 10
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
@@ -30,9 +30,12 @@ export const connectDB = async () => {
       // Sync all models (creates tables if they don't exist)
       // ALTER automático só em desenvolvimento e desativável via DB_SYNC_ALTER=false
       // (com colunas PostGIS o alter pode falhar/duplicar índices — em produção usar migrations)
-      const alter = process.env.NODE_ENV === 'development' && process.env.DB_SYNC_ALTER !== 'false'
-      await sequelize.sync({ alter })
-      console.log('✅ Database tables synced')
+      // Scripts que só leem/escrevem dados (ex.: seed:admin) passam { sync: false }.
+      if (sync) {
+        const alter = process.env.NODE_ENV === 'development' && process.env.DB_SYNC_ALTER !== 'false'
+        await sequelize.sync({ alter })
+        console.log('✅ Database tables synced')
+      }
       return
     } catch (error) {
       console.log(`⏳ Database not ready (attempt ${attempt}/${maxRetries}): ${error.message}`)
