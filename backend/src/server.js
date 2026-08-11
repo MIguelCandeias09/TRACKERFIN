@@ -173,6 +173,11 @@ const start = async () => {
   })
 }
 
-start()
+// Em teste o app é importado pelo supertest: a ligação à BD, o seed e o listen()
+// são responsabilidade do setup dos testes (que aplica as migrations numa base
+// de dados efémera). Fora de teste, o arranque é exatamente o de sempre.
+if (process.env.NODE_ENV !== 'test') {
+  start()
+}
 
 export default app

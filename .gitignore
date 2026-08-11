@@ -37,6 +37,9 @@ Thumbs.db
 coverage/
 .nyc_output/
 
+# Dumps da base de dados — contêm dados pessoais e hashes de passwords
+backups/
+*.dump
 # Misc
 .cache/
 .parcel-cache/
