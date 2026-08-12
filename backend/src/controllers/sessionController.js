@@ -1,6 +1,20 @@
 import { Session, Fin, TrackingPoint, SafeZone, Alert } from '../models/index.js'
 import { calculateDistance } from '../utils/geofencing.js'
 
+/** Índice único parcial que impõe "uma sessão ativa por quilha" (ver migration 20260813000000). */
+const SESSAO_ATIVA_UQ = 'sessions_fin_id_ativa_uq'
+const SESSAO_ATIVA_MSG = 'Já existe uma sessão ativa para esta quilha'
+
+/**
+ * Distingue a violação do índice da sessão ativa de qualquer outra violação de
+ * unicidade. Sem esta distinção, um `SequelizeUniqueConstraintError` vindo de
+ * outro sítio sairia como "já existe uma sessão ativa", que seria mentira.
+ */
+const eSessaoAtivaDuplicada = (error) =>
+  error?.name === 'SequelizeUniqueConstraintError' &&
+  (error.parent?.constraint === SESSAO_ATIVA_UQ ||
+    error.errors?.some((e) => e.path === SESSAO_ATIVA_UQ))
+
 export const startSession = async (req, res, next) => {
   try {
     const { finId, safeZoneId, latitude, longitude, notes } = req.validatedData
@@ -13,12 +27,16 @@ export const startSession = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Quilha não encontrada ou não pertence ao utilizador' })
     }
 
-    // Check for existing active session on this fin
+    // Check for existing active session on this fin.
+    // Isto é a via rápida e a que dá a mensagem útil no caso normal — mas NÃO é
+    // o que garante a invariante. Entre esta leitura e o INSERT lá em baixo cabe
+    // outro pedido inteiro; quem garante é o índice único parcial
+    // `sessions_fin_id_ativa_uq` (migration 20260813000000), apanhado no catch.
     const activeSession = await Session.findOne({
       where: { finId, status: 'active' },
     })
     if (activeSession) {
-      return res.status(409).json({ success: false, message: 'Já existe uma sessão ativa para esta quilha' })
+      return res.status(409).json({ success: false, message: SESSAO_ATIVA_MSG })
     }
 
     // Verify safe zone if provided
@@ -50,6 +68,14 @@ export const startSession = async (req, res, next) => {
 
     res.status(201).json({ success: true, data: { session } })
   } catch (error) {
+    // A corrida perdida: outro pedido criou a sessão ativa entre a verificação
+    // acima e este INSERT. Não é um erro do servidor — é exatamente o mesmo
+    // caso de negócio que a verificação apanha, só que detetado mais tarde, e
+    // merece a mesma resposta. Sem isto sairia 500 (ou um 409 genérico do
+    // errorHandler a falar de "campo duplicado", que não diz nada a ninguém).
+    if (eSessaoAtivaDuplicada(error)) {
+      return res.status(409).json({ success: false, message: SESSAO_ATIVA_MSG })
+    }
     next(error)
   }
 }

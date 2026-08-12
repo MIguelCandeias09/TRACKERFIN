@@ -37,6 +37,9 @@ const Fin = sequelize.define('Fin', {
   underscored: true,
   indexes: [
     { unique: true, fields: ['fin_uid'] },
+    // FK sem índice: o Postgres não os cria sozinho, e sem ele um DELETE em
+    // `users` faz seq scan desta tabela para validar a chave.
+    { fields: ['user_id'], name: 'fins_user_id' },
   ],
 })
 

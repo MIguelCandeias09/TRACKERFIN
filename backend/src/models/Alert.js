@@ -38,6 +38,17 @@ const Alert = sequelize.define('Alert', {
 }, {
   tableName: 'alerts',
   underscored: true,
+  // Criados pela migration 20260813000000; declarados aqui para o sync() de
+  // desenvolvimento produzir o mesmo schema.
+  indexes: [
+    // Cooldown do alerta de bateria: corre uma vez por batch com bateria fraca.
+    // Cobre também a FK `session_id` como prefixo esquerdo.
+    { fields: ['session_id', 'type', 'created_at'], name: 'alerts_session_id_type_created_at' },
+    { fields: ['created_at'], name: 'alerts_created_at' },
+    { fields: ['user_id'], name: 'alerts_user_id' },
+    { fields: ['safe_zone_id'], name: 'alerts_safe_zone_id' },
+    { fields: ['location'], using: 'GIST', name: 'alerts_location_gist' },
+  ],
 })
 
 export default Alert

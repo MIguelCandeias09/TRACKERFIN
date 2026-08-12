@@ -1,0 +1,53 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "realbarber",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5500", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_REALBARBER"],
+      "port": 5500
+    },
+    {
+      "name": "noras2",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5510", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_NORAS2"],
+      "port": 5510
+    },
+    {
+      "name": "dbest",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5520", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_dbestbarbearia"],
+      "port": 5520
+    },
+    {
+      "name": "train",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5530", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_TRAIN"],
+      "port": 5530
+    },
+    {
+      "name": "v12site",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5599", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_v12services"],
+      "port": 5599
+    },
+    {
+      "name": "elbarbershop",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5540", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_elbarbershop"],
+      "port": 5540
+    },
+    {
+      "name": "5avenida",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5550", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_5avenida"],
+      "port": 5550
+    },
+    {
+      "name": "empireman",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5560", "--directory", "C:/Users/migue/OneDrive/Ambiente de Trabalho/site_empireman"],
+      "port": 5560
+    }
+  ]
+}

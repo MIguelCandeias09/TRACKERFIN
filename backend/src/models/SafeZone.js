@@ -47,6 +47,12 @@ const SafeZone = sequelize.define('SafeZone', {
 }, {
   tableName: 'safe_zones',
   underscored: true,
+  // Criados pela migration 20260813000000; declarados aqui para o sync() de
+  // desenvolvimento produzir o mesmo schema.
+  indexes: [
+    { fields: ['user_id'], name: 'safe_zones_user_id' },
+    { fields: ['geometry'], using: 'GIST', name: 'safe_zones_geometry_gist' },
+  ],
 })
 
 export default SafeZone
