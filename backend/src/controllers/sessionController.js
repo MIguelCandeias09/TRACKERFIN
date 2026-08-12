@@ -245,9 +245,17 @@ export const deleteSession = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Sessão não encontrada' })
     }
 
-    // Delete related records first
-    await TrackingPoint.destroy({ where: { sessionId: session.id } })
-    await Alert.destroy({ where: { sessionId: session.id } })
+    /**
+     * Só a sessão. Os `tracking_points` e os `alerts` desaparecem com ela por
+     * `ON DELETE CASCADE` — que já existia desde a migration inicial, ao
+     * contrário do que a auditoria § M4 supunha.
+     *
+     * Os três `destroy` soltos que aqui estavam não eram apenas redundantes:
+     * corriam sem transação, portanto uma falha entre eles deixava a sessão de
+     * pé com os filhos já apagados. Agora é um só DELETE, atómico por
+     * construção, e a garantia está na base de dados em vez de depender de
+     * alguém se lembrar da ordem certa.
+     */
     await session.destroy()
 
     res.json({ success: true, message: 'Sessão eliminada com sucesso' })
