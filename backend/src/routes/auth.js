@@ -6,12 +6,14 @@ import { validate } from '../middleware/validate.js'
 
 const router = Router()
 
+// Sem `role`: o papel NÃO é escolhido por quem se regista. Ver o comentário em
+// authController.register. O schema do Zod descarta campos não declarados, por
+// isso um `"role":"lifeguard"` no corpo nem chega ao controller.
 const registerSchema = z.object({
   name: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
   email: z.string().email('Email inválido'),
   password: z.string().min(6, 'Password deve ter pelo menos 6 caracteres'),
   phone: z.string().optional(),
-  role: z.enum(['user', 'lifeguard']).optional(),
 })
 
 const loginSchema = z.object({

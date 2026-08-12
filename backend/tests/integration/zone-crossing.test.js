@@ -94,6 +94,49 @@ describe('Geofencing: entrada em zona de perigo', () => {
     expect(await zoneAlerts(session.id)).toHaveLength(2)
   })
 
+  /**
+   * O ganho de segurança do A2 (Vaga 2), e a razão de ser da decisão D1.
+   *
+   * Antes, a entrada na zona vinha num batch atrasado → o batch era descartado
+   * pelo cursor monotónico → o alerta NUNCA disparava. Agora os pontos entram, e
+   * o estado "dentro/fora" é semeado a partir do antecessor CRONOLÓGICO do batch
+   * (não da ponta do trajeto), portanto a transição fora→dentro é detetada no
+   * instante certo. O alerta chega atrasado, que numa app de segurança é
+   * incomparavelmente melhor do que não chegar.
+   */
+  it('batch atrasado com a entrada na zona dispara na mesma o alerta', async () => {
+    const { fin, session } = await setupScenario({ withZone: true, zoneAt: ZONE_AT })
+    const t0 = base()
+
+    // Batch B chega primeiro: já dentro da zona, mas sem a transição — o ponto
+    // que a produz está no batch A, que ainda vem a caminho.
+    const primeiro = await postBatch({
+      finUid: fin.finUid,
+      points: buildPoints(new Date(t0.getTime() + 60_000), 2, [
+        [38.645, -9.2395], // dentro
+        [38.645, -9.239], //  dentro
+      ]),
+    })
+    // Sem antecessor conhecido, o primeiro ponto dentro já conta como entrada.
+    expect(primeiro.body.data.violations).toBe(1)
+
+    // Batch A (anterior no tempo) chega tarde — retransmissão LoRa. Traz a
+    // travessia real da fronteira.
+    const atrasado = await postBatch({
+      finUid: fin.finUid,
+      points: buildPoints(t0, 2, [
+        [38.645, -9.245], // fora
+        [38.645, -9.243], // fora
+        [38.645, -9.241], // DENTRO — a transição verdadeira
+      ]),
+    })
+
+    expect(atrasado.body.data.stored).toBe(3)
+    // Os pontos entram e a travessia é avaliada, em vez de desaparecer.
+    expect(atrasado.body.data.violations).toBe(1)
+    expect(await zoneAlerts(session.id)).toHaveLength(2)
+  })
+
   it('sessão sem zona associada não gera alertas de geofencing', async () => {
     const { fin, session } = await setupScenario() // sem zona
 

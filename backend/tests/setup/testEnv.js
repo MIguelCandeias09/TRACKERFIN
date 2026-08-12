@@ -40,6 +40,12 @@ process.env.M2M_API_KEY = 'test_m2m_api_key_para_os_testes'
 // Sem SMTP → o notifier apenas regista no log, nunca tenta enviar email.
 delete process.env.SMTP_HOST
 
+// Teto da ingestão baixado para os testes: em produção são 60 pedidos/min por
+// quilha (ver middleware/rateLimiters.js), o que exigiria 61 pedidos reais para
+// exercitar o 429. Nenhum teste faz mais de 2 envios com a mesma quilha, e o
+// setupFile repõe os contadores entre casos, portanto 5 é seguro.
+process.env.M2M_RATE_LIMIT_MAX = process.env.M2M_RATE_LIMIT_MAX || '5'
+
 export const maintenanceDbConfig = {
   host: process.env.DB_HOST,
   port: parseInt(process.env.DB_PORT),

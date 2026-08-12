@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { receiveTrackingData } from '../controllers/trackingController.js'
 import { authenticateApiKey } from '../middleware/apiKey.js'
+import { m2mLimiter } from '../middleware/rateLimiters.js'
 import { validate } from '../middleware/validate.js'
 
 const router = Router()
@@ -39,7 +40,12 @@ const trackingSchema = z.preprocess(
 )
 
 // M2M endpoint - authenticated via API key (not JWT)
-// The LoRa receiver on the beach sends GPS data here
-router.post('/', authenticateApiKey, validate(trackingSchema), receiveTrackingData)
+// The LoRa receiver on the beach sends GPS data here.
+//
+// O `m2mLimiter` vem DEPOIS do `authenticateApiKey` e não antes: a sua chave é
+// o `finUid` do corpo, escolhido por quem faz o pedido. Antes da autenticação,
+// um anónimo sem chave nenhuma esgotava a quota de uma quilha alheia e deixava o
+// dispositivo verdadeiro a levar 429. Ver o comentário em middleware/rateLimiters.js.
+router.post('/', authenticateApiKey, m2mLimiter, validate(trackingSchema), receiveTrackingData)
 
 export default router

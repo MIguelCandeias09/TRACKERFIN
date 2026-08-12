@@ -45,25 +45,71 @@ export const receiveTrackingData = async (req, res, next) => {
       .filter((p) => !Number.isNaN(p.ts.getTime()) && p.ts.getTime() <= serverNow + FUTURE_TOLERANCE_MS)
       .sort((a, b) => a.ts - b.ts)
 
-    // Último ponto já gravado — dá continuidade de velocidade/geofencing entre batches
+    // Dois pontos do mesmo batch com o mesmo instante são o mesmo ponto para a
+    // constraint UNIQUE — fica o primeiro.
+    const batch = [...new Map(normalized.map((p) => [p.ts.getTime(), p])).values()]
+
+    /**
+     * Dedupe por IDENTIDADE do ponto, não por cursor monotónico.
+     *
+     * O que existia antes: `fresh = normalized.filter(p => p.ts > lastRecordedMs)`.
+     * Um batch atrasado (retransmissão LoRa, reenvio depois de um 429) era
+     * descartado por inteiro, em silêncio e com HTTP 200 — e se o ponto de
+     * entrada na zona de perigo estivesse nesse batch, o alerta nunca disparava.
+     * Ver relatórios_análise/02-backend.md § M1.
+     *
+     * Agora a identidade é (sessão, instante do GPS), garantida pela constraint
+     * UNIQUE da migration 20260812000000. Pré-filtra-se aqui para saber
+     * exatamente o que é novo — o `bulkCreate` mais abaixo leva na mesma
+     * `ignoreDuplicates: true` como rede de segurança.
+     *
+     * CORRIDA ACEITE: entre este SELECT e o INSERT, um segundo pedido com o
+     * mesmo ponto pode inserir primeiro. O INSERT deste não rebenta (o
+     * `ignoreDuplicates` absorve), mas o `stored` devolvido conta a mais e é
+     * emitido um `tracking:update` de um ponto que afinal não foi gravado por
+     * este pedido. A base de dados fica correta; a contagem e o socket é que
+     * podem exagerar. É aceitável: exige dois envios do mesmo batch em voo
+     * simultâneo, e o resultado visível é um ponto repetido no trail, não um
+     * ponto perdido nem um alerta em falta.
+     */
+    const existentes = batch.length
+      ? await TrackingPoint.findAll({
+          where: { sessionId: session.id, recordedAt: { [Op.in]: batch.map((p) => p.ts) } },
+          attributes: ['recordedAt'],
+          raw: true,
+        })
+      : []
+    const jaGravados = new Set(existentes.map((r) => new Date(r.recordedAt).getTime()))
+    const novos = batch.filter((p) => !jaGravados.has(p.ts.getTime()))
+
+    /**
+     * Antecessor CRONOLÓGICO do batch — não a ponta do trajeto.
+     *
+     * Com batches fora de ordem, "o último ponto gravado da sessão" é o
+     * instante errado para semear o estado de velocidade e de dentro/fora da
+     * zona: um batch atrasado seria avaliado contra uma posição que só acontece
+     * depois dele. Buscar o ponto imediatamente anterior ao início do batch
+     * custa a mesma query (servida pelo índice da constraint nova) e é correto
+     * nos dois casos — para batches sequenciais o antecessor É a ponta.
+     *
+     * Sem pontos novos (batch inteiramente duplicado) não há antecessor a
+     * procurar, e a query devolve a ponta da sessão — que é o que o
+     * `lastPointId` da resposta deve levar.
+     */
     const prevPoint = await TrackingPoint.findOne({
-      where: { sessionId: session.id },
+      where: {
+        sessionId: session.id,
+        ...(novos.length ? { recordedAt: { [Op.lt]: novos[0].ts } } : {}),
+      },
       order: [['recordedAt', 'DESC']],
     })
-    const lastRecordedMs = prevPoint ? new Date(prevPoint.recordedAt).getTime() : -Infinity
 
-    // Dedupe/idempotência: ignorar pontos mais antigos que o último gravado
-    // (ex.: o recetor reenvia um batch após uma falha de rede)
-    const fresh = normalized.filter((p) => p.ts.getTime() > lastRecordedMs)
-
-    if (fresh.length === 0) {
-      return res.json({
-        success: true,
-        data: { stored: 0, violations: 0, lastPointId: prevPoint?.id ?? null, inDangerZone: false, batteryAlert: false },
-      })
-    }
-
-    // Estado inicial para cálculo de velocidade e deteção de transições de zona
+    // Estado inicial para cálculo de velocidade e deteção de transições de zona.
+    // Aproximação assumida: se o batch trouxer pontos novos intercalados com
+    // duplicados, o antecessor de um ponto novo pode ser um duplicado que não
+    // entra neste ciclo. A velocidade sai calculada sobre um Δt maior (a
+    // distância é real, portanto o valor mantém-se plausível) e a transição de
+    // zona continua a ser detetada.
     let prevCoords = prevPoint ? prevPoint.location.coordinates : null // [lng, lat]
     let prevMs = prevPoint ? new Date(prevPoint.recordedAt).getTime() : null
 
@@ -78,7 +124,7 @@ export const receiveTrackingData = async (req, res, next) => {
     const newViolations = [] // { zone, latitude, longitude }
     let anyInDangerZone = false
 
-    for (const p of fresh) {
+    for (const p of novos) {
       const { latitude, longitude } = p
       const ms = p.ts.getTime()
 
@@ -113,9 +159,18 @@ export const receiveTrackingData = async (req, res, next) => {
       prevMs = ms
     }
 
-    // Persistir todos os pontos de uma vez
-    const created = await TrackingPoint.bulkCreate(rows, { returning: true })
-    const lastPointId = created.length ? created[created.length - 1].id : (prevPoint?.id ?? null)
+    // Persistir todos os pontos de uma vez. `ignoreDuplicates` é a rede de
+    // segurança da corrida descrita acima — nunca deve haver conflito depois do
+    // pré-filtro, e se houver o INSERT sobrevive em vez de rebentar o batch todo.
+    const created = rows.length
+      ? await TrackingPoint.bulkCreate(rows, { ignoreDuplicates: true, returning: true })
+      : []
+    // Só as instâncias que receberam linha do RETURNING têm id — com
+    // `ignoreDuplicates` o Sequelize devolve sempre o array de entrada inteiro,
+    // com id a null nas que o Postgres saltou.
+    const ids = created.map((r) => r.id).filter((id) => id != null)
+    const lastPointId = ids.length ? ids[ids.length - 1] : (prevPoint?.id ?? null)
+    const stored = novos.length
 
     // Persistir alertas de entrada em zona de perigo
     for (const { zone, latitude, longitude } of newViolations) {
@@ -129,11 +184,26 @@ export const receiveTrackingData = async (req, res, next) => {
       })
     }
 
-    // Atualizar metadados da quilha (última vez vista + bateria)
-    const lastTs = fresh[fresh.length - 1].ts
-    const finUpdate = { lastSeenAt: lastTs }
+    /**
+     * Metadados da quilha — atualizados em TODOS os batches, mesmo sem pontos
+     * novos. Ver relatórios_análise/02-backend.md § M14.
+     *
+     * Antes, um batch inteiramente duplicado saía do controller num retorno
+     * antecipado, antes de chegar aqui: um dispositivo que reenviasse um batch
+     * antigo estava vivo e a reportar bateria, mas aparecia como desaparecido e
+     * com a bateria congelada. Numa app de segurança isso é um falso negativo —
+     * exatamente o tipo de coisa que não se pode perder.
+     */
+    const ultimoDoBatch = batch.length ? batch[batch.length - 1] : null
+    const finUpdate = {}
+    // O `lastSeenAt` nunca anda para trás: um batch atrasado traz timestamps
+    // antigos, e deixá-los sobrepor-se faria uma quilha viva parecer mais velha
+    // do que já sabíamos que era.
+    const jaVistoMs = fin.lastSeenAt ? new Date(fin.lastSeenAt).getTime() : -Infinity
+    const candidatoMs = ultimoDoBatch ? ultimoDoBatch.ts.getTime() : serverNow
+    if (candidatoMs > jaVistoMs) finUpdate.lastSeenAt = new Date(candidatoMs)
     if (batteryLevel != null) finUpdate.batteryLevel = batteryLevel
-    await fin.update(finUpdate)
+    if (Object.keys(finUpdate).length > 0) await fin.update(finUpdate)
 
     // Alerta de bateria fraca (com cooldown para não inundar a cada batch)
     let batteryAlert = null
@@ -151,7 +221,12 @@ export const receiveTrackingData = async (req, res, next) => {
           userId: session.userId,
           type: 'low_battery',
           message: `Bateria fraca na quilha "${fin.name || fin.finUid}" (${batteryLevel}%)`,
-          location: rows.length ? rows[rows.length - 1].location : null,
+          // A última posição conhecida do batch, mesmo que o ponto já estivesse
+          // gravado: para acudir a uma quilha sem bateria interessa onde ela
+          // está, não se aquele ponto era novo.
+          location: ultimoDoBatch
+            ? { type: 'Point', coordinates: [ultimoDoBatch.longitude, ultimoDoBatch.latitude] }
+            : null,
         })
       }
     }
@@ -213,7 +288,7 @@ export const receiveTrackingData = async (req, res, next) => {
     res.json({
       success: true,
       data: {
-        stored: created.length,
+        stored,
         violations: newViolations.length,
         lastPointId,
         inDangerZone: anyInDangerZone,

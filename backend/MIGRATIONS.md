@@ -118,6 +118,22 @@ docker exec trackerfin_db pg_dump -U postgres --schema-only --no-owner --no-priv
 Índices espaciais GiST, índices compostos e constraints adicionais são melhorias
 identificadas nas auditorias e entram em migrations próprias — não nesta.
 
+## `20260812000000-tracking-points-unique-session-recorded-at`
+
+Acrescenta `UNIQUE (session_id, recorded_at)` a `tracking_points`, o que dá ao
+ponto de GPS uma identidade e permite à ingestão deduplicar por identidade em
+vez de por cursor temporal (ver `src/controllers/trackingController.js`).
+
+Antes de criar a constraint, o `up` apaga eventuais duplicados pré-existentes,
+mantendo a linha de `id` mais baixo de cada par — sem isso a migration falharia
+em qualquer base com dados. É uma perda de dados assumida: as linhas apagadas
+são redundantes por definição, e o `down` não as repõe.
+
+**Não acrescentar por cima o índice composto `(session_id, recorded_at)` da
+Fase 1**: a constraint já cria esse btree, e serve também as queries
+`ORDER BY recorded_at DESC` por sessão. O índice solto em `recorded_at` fica
+redundante mas não foi removido — é matéria de outra vaga.
+
 ## Testes
 
 Os testes de integração (`npm test`) criam a base de dados efémera

@@ -75,16 +75,16 @@ describe('Alerta de bateria fraca: cooldown', () => {
   })
 
   /**
-   * COMPORTAMENTO PRETENDIDO — ativar na Vaga 3.
+   * ATIVADO na Vaga 2 (estava `it.skip` desde a Vaga 1).
    *
    * Achado da auditoria: relatórios_análise/02-backend.md § M14
-   *   (trackingController.js:59-64 — retorno antecipado antes do update da quilha)
+   *   (retorno antecipado antes do update da quilha)
    *
-   * Hoje, um batch cujos pontos são todos duplicados sai do controller antes de
-   * chegar à lógica de bateria: o dispositivo pode estar a 5% que nem o
-   * `batteryLevel` é atualizado nem o alerta é avaliado.
+   * Antes, um batch cujos pontos eram todos duplicados saía do controller antes
+   * de chegar à lógica de bateria: o dispositivo podia estar a 5% que nem o
+   * `batteryLevel` era atualizado nem o alerta era avaliado.
    */
-  it.skip('[Vaga 3] batch duplicado com bateria crítica deve na mesma avaliar o alerta', async () => {
+  it('batch duplicado com bateria crítica avalia na mesma o alerta', async () => {
     const { fin, session } = await setupScenario()
     const t0 = base()
     const points = leg(t0, 0)

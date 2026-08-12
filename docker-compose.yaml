@@ -6,10 +6,17 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-password123}
+      # Sem valor por omissão: o compose recusa arrancar se DB_PASSWORD não
+      # estiver no .env da raiz (ver .env.example). Um default aqui é um segredo
+      # versionado — e este ficheiro é público.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?define DB_PASSWORD no .env da raiz (ver .env.example)}
       POSTGRES_DB: trackerfin
     ports:
-      - "5432:5432"
+      # Ligado só ao loopback: continua acessível ao `npm test` e ao
+      # `npm run migrate` a correr no host, mas deixa de estar exposto à rede
+      # local (relatórios_análise/03-seguranca.md § M9). Para acesso de fora,
+      # usar `docker exec trackerfin_db psql -U postgres`.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql
@@ -22,21 +29,27 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Valores por omissão para DESENVOLVIMENTO local. Para produção, cria um
-      # .env na raiz (lido automaticamente pelo compose) com segredos fortes —
-      # o backend recusa arrancar em produção com valores por omissão.
+      # ATENÇÃO: os segredos não têm valor por omissão. A sintaxe `${VAR:?msg}`
+      # faz o compose falhar com a mensagem indicada se a variável não existir no
+      # .env da raiz. Um default como `dev_secret_change_in_production` é um
+      # segredo efetivo commitado: quem lê o repositório assina JWTs válidos para
+      # qualquer utilizador (relatórios_análise/03-seguranca.md § F3). Copia o
+      # .env.example para .env e gera valores próprios.
       - DB_HOST=db
       - DB_PORT=5432
       - DB_USER=postgres
-      - DB_PASSWORD=${DB_PASSWORD:-password123}
+      - DB_PASSWORD=${DB_PASSWORD:?define DB_PASSWORD no .env da raiz (ver .env.example)}
       - DB_NAME=trackerfin
       - PORT=3000
+      # Este compose é de DESENVOLVIMENTO: monta o código como volume e corre
+      # `npm run dev`. Um deploy de produção precisa de compose próprio, com
+      # NODE_ENV=production e TLS — ver DIVIDA_TECNICA.md.
       - NODE_ENV=${NODE_ENV:-development}
       - DB_SYNC_ALTER=${DB_SYNC_ALTER:-true}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
-      - JWT_SECRET=${JWT_SECRET:-dev_secret_change_in_production}
+      - JWT_SECRET=${JWT_SECRET:?define JWT_SECRET no .env da raiz (ver .env.example)}
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-24h}
-      - M2M_API_KEY=${M2M_API_KEY:-dev_m2m_key_change_in_production}
+      - M2M_API_KEY=${M2M_API_KEY:?define M2M_API_KEY no .env da raiz (ver .env.example)}
     depends_on:
       - db
     volumes:

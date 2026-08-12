@@ -10,19 +10,23 @@ const generateToken = (userId) => {
 
 export const register = async (req, res, next) => {
   try {
-    const { name, email, password, phone, role } = req.validatedData
+    const { name, email, password, phone } = req.validatedData
 
     const existingUser = await User.findOne({ where: { email } })
     if (existingUser) {
       return res.status(409).json({ success: false, message: 'Email já registado' })
     }
 
-    // Contas de nadador-salvador exigem aprovação de um admin antes de
-    // terem acesso a posições/contactos de outros surfistas
+    // O papel NUNCA vem do pedido. Antes, o corpo podia trazer
+    // `"role":"lifeguard"` e ficava atribuído sem qualquer aprovação
+    // (relatórios_análise/03-seguranca.md § M1) — uma escalada de privilégios
+    // servida pelo próprio endpoint público de registo. Toda a gente nasce
+    // 'user'; papéis privilegiados só por promoção de um admin autenticado
+    // (PUT /api/admin/users/:id).
     const user = await User.create({
       name, email, password, phone,
-      role: role || 'user',
-      isApproved: role !== 'lifeguard',
+      role: 'user',
+      isApproved: true,
     })
     const token = generateToken(user.id)
 

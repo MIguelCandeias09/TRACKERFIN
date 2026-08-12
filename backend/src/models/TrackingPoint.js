@@ -36,6 +36,12 @@ const TrackingPoint = sequelize.define('TrackingPoint', {
   indexes: [
     { fields: ['session_id'] },
     { fields: ['recorded_at'] },
+    // Identidade do ponto: uma sessão não pode ter dois pontos no mesmo instante
+    // de GPS. É o que permite deduplicar a ingestão por identidade (via
+    // `bulkCreate({ ignoreDuplicates: true })`) em vez de por cursor temporal.
+    // Criado pela migration 20260812000000; declarado aqui para o sync() de
+    // desenvolvimento produzir o mesmo schema.
+    { fields: ['session_id', 'recorded_at'], unique: true, name: 'tracking_points_session_id_recorded_at_uq' },
   ],
 })
 

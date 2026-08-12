@@ -40,6 +40,11 @@ coverage/
 # Dumps da base de dados — contêm dados pessoais e hashes de passwords
 backups/
 *.dump
+
+# Worktrees efémeras do Claude Code — chegaram a ser commitadas como gitlinks
+# (modo 160000), o que enchia o `git status` de submódulos-fantasma.
+.claude/worktrees/
+
 # Misc
 .cache/
 .parcel-cache/

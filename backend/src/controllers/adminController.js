@@ -34,7 +34,12 @@ export const getAllUsers = async (req, res, next) => {
   }
 }
 
-// PUT /api/admin/users/:id — aprovar lifeguard e/ou ativar/desativar conta
+// Papéis que um admin pode atribuir. 'admin' fica de fora de propósito: a
+// promoção a administrador não passa pela API, faz-se pelo seed (npm run
+// seed:admin) ou à mão na base de dados.
+const PAPEIS_ATRIBUIVEIS = ['user', 'lifeguard']
+
+// PUT /api/admin/users/:id — promover papel, aprovar lifeguard e/ou ativar/desativar conta
 export const updateUserStatus = async (req, res, next) => {
   try {
     const user = await User.findByPk(req.params.id)
@@ -46,6 +51,21 @@ export const updateUserStatus = async (req, res, next) => {
     }
 
     const updates = {}
+    // Único caminho para um papel privilegiado, agora que o registo já não
+    // aceita `role` (ver authController.register). Um lifeguard promovido aqui
+    // nasce por aprovar — a aprovação é um segundo ato deliberado do admin.
+    if (req.body.role !== undefined) {
+      if (!PAPEIS_ATRIBUIVEIS.includes(req.body.role)) {
+        return res.status(400).json({
+          success: false,
+          message: `Papel inválido. Valores aceites: ${PAPEIS_ATRIBUIVEIS.join(', ')}`,
+        })
+      }
+      if (req.body.role !== user.role) {
+        updates.role = req.body.role
+        updates.isApproved = req.body.role !== 'lifeguard'
+      }
+    }
     if (typeof req.body.isApproved === 'boolean') updates.isApproved = req.body.isApproved
     if (typeof req.body.isActive === 'boolean') updates.isActive = req.body.isActive
     await user.update(updates)

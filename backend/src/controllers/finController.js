@@ -21,17 +21,27 @@ export const registerFin = async (req, res, next) => {
   }
 }
 
+// Resposta única para "não existe" e para "é de outra pessoa". Distingui-las
+// deixava enumerar que `finUid` estão registados no sistema
+// (relatórios_análise/03-seguranca.md § M3): bastava iterar UIDs e ler o código
+// de estado. Quem emparelha legitimamente tem a quilha na mão e não precisa da
+// diferença; quem está a sondar deixa de a ter.
+const EMPARELHAMENTO_RECUSADO = {
+  success: false,
+  message: 'Não foi possível emparelhar esta quilha. Confirma o identificador.',
+}
+
 export const pairFin = async (req, res, next) => {
   try {
     const { finUid } = req.validatedData
 
     const fin = await Fin.findOne({ where: { finUid } })
     if (!fin) {
-      return res.status(404).json({ success: false, message: 'Quilha não encontrada no sistema' })
+      return res.status(404).json(EMPARELHAMENTO_RECUSADO)
     }
 
     if (fin.userId && fin.userId !== req.user.id) {
-      return res.status(409).json({ success: false, message: 'Esta quilha já está associada a outro utilizador' })
+      return res.status(404).json(EMPARELHAMENTO_RECUSADO)
     }
 
     await fin.update({ userId: req.user.id })

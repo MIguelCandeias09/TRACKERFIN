@@ -3,12 +3,12 @@ import { createServer } from 'http'
 import { Server } from 'socket.io'
 import cors from 'cors'
 import helmet from 'helmet'
-import rateLimit from 'express-rate-limit'
 import jwt from 'jsonwebtoken'
 import dotenv from 'dotenv'
 import { connectDB } from './config/database.js'
 import { validateSecrets } from './config/validateSecrets.js'
 import { errorHandler } from './middleware/errorHandler.js'
+import { authLimiter, generalLimiter, m2mAuthFailureLimiter, M2M_MOUNT } from './middleware/rateLimiters.js'
 
 // Import models (triggers association setup)
 import './models/index.js'
@@ -61,25 +61,17 @@ app.use(cors({
   credentials: true,
 }))
 
-// Rate limiting — limite apertado nos endpoints de auth (anti brute-force),
-// limite generoso no resto; o endpoint M2M fica isento (a quilha envia GPS a cada poucos segundos)
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: 'Demasiadas tentativas. Tenta novamente dentro de 15 minutos.' },
-})
-const generalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: (req) => req.path.startsWith('/api/m2m'),
-  message: { success: false, message: 'Demasiados pedidos. Tenta novamente mais tarde.' },
-})
+// Rate limiting (ver middleware/rateLimiters.js) — limite apertado nos endpoints
+// de auth (anti brute-force) e limite generoso por IP no resto.
+//
+// A ingestão M2M tem duas camadas, de propósito:
+//   1. aqui, por IP, só o que FALHA — é a rede dos pedidos não autenticados,
+//      que o limitador geral não apanha porque isenta este caminho;
+//   2. em routes/tracking.js, por quilha, DEPOIS do authenticateApiKey — a
+//      chave vem do corpo do pedido e não pode ser confiada antes da autenticação.
 app.use('/api/auth/login', authLimiter)
 app.use('/api/auth/register', authLimiter)
+app.use(M2M_MOUNT, m2mAuthFailureLimiter)
 app.use('/api', generalLimiter)
 
 // Health Check

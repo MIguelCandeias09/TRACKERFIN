@@ -14,11 +14,28 @@
 //  CONFIGURAÇÃO
 // ============================================================
 
-const BASE     = 'http://localhost:3000/api'
-const M2M_KEY  = 'dev_m2m_key_change_in_production'
-const EMAIL    = 'candeias@teste.com'
-const PASSWORD = '123456'
+// Credenciais lidas do ambiente — nunca literais. As que aqui estavam
+// (a M2M_API_KEY de dev e um email/password reais) eram segredos efetivos
+// commitados: relatórios_análise/03-seguranca.md § F3.
+//
+// Uso (a partir da raiz do repositório):
+//   node --env-file=.env scripts/simulate-gps.js
+// ou, sem .env:
+//   M2M_API_KEY=... SIM_EMAIL=... SIM_PASSWORD=... node scripts/simulate-gps.js
+const BASE     = process.env.API_URL || 'http://localhost:3000/api'
+const M2M_KEY  = process.env.M2M_API_KEY
+const EMAIL    = process.env.SIM_EMAIL
+const PASSWORD = process.env.SIM_PASSWORD
 const INTERVAL = 2000   // ms entre pontos GPS (cadência real do módulo GPS)
+
+const emFalta = Object.entries({ M2M_API_KEY: M2M_KEY, SIM_EMAIL: EMAIL, SIM_PASSWORD: PASSWORD })
+  .filter(([, v]) => !v)
+  .map(([k]) => k)
+if (emFalta.length > 0) {
+  console.error(`\n✗ Variáveis de ambiente em falta: ${emFalta.join(', ')}`)
+  console.error('  Define-as no .env da raiz (ver .env.example) ou passa-as na linha de comandos.\n')
+  process.exit(1)
+}
 
 // Emula o ESP32: acumula BATCH_SIZE pontos (BATCH_SIZE×INTERVAL ≈ 10s) e envia a lista
 // de uma vez, de 10 em 10s. Cada ponto leva timestamp + velocidade; o batch leva a bateria.
