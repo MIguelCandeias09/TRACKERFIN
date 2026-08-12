@@ -1,5 +1,5 @@
 import { Session, Fin, TrackingPoint, SafeZone, Alert } from '../models/index.js'
-import { calculateDistance } from '../utils/geofencing.js'
+import { calcularMetricasDaSessao } from '../utils/geofencing.js'
 
 /** Índice único parcial que impõe "uma sessão ativa por quilha" (ver migration 20260813000000). */
 const SESSAO_ATIVA_UQ = 'sessions_fin_id_ativa_uq'
@@ -90,33 +90,38 @@ export const endSession = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Sessão ativa não encontrada' })
     }
 
-    // Calculate final metrics from tracking points
+    /**
+     * Distância e velocidades numa só query, em vez de uma query PostGIS por
+     * cada par de pontos consecutivos. Medido numa sessão de 2000 pontos:
+     * 1999 queries / 2469 ms → 1 query / 8 ms, com o mesmo valor de distância
+     * até 4e-7 m. Ver utils/geofencing.js.
+     *
+     * Isto corrige de passagem dois erros do cálculo antigo, que fazia as
+     * velocidades dentro do loop das distâncias: o loop começava em `i = 1`
+     * (uma distância precisa de dois pontos, uma velocidade não), e o teste
+     * `if (curr.speed)` descartava `speed === 0` por ser falsy. Ou seja, o
+     * primeiro ponto nunca contava e os pontos parados eram tratados como
+     * leituras em falta. Num tracker de surf, estar parado à espera da onda é o
+     * estado mais comum de todos — a média saía inflacionada para toda a gente,
+     * sistematicamente. Ver docs/decisoes.md.
+     */
+    const { totalDistance, maxSpeed, avgSpeed } = await calcularMetricasDaSessao(session.id)
+
+    /**
+     * A contagem de ondas continua em JavaScript: é uma máquina de estados sobre
+     * a sequência ordenada, não uma agregação, e em SQL ficaria bastante menos
+     * legível sem ganho real (é uma leitura, já era uma só query).
+     *
+     * O que muda é o que se traz: só `speed` e `recorded_at`. Antes vinham as
+     * linhas inteiras, geometria incluída — milhares de POINTs desserializados
+     * para contar picos de velocidade que não olham para as coordenadas.
+     */
     const points = await TrackingPoint.findAll({
       where: { sessionId: session.id },
+      attributes: ['speed', 'recordedAt'],
       order: [['recordedAt', 'ASC']],
+      raw: true,
     })
-
-    let totalDistance = 0
-    let maxSpeed = 0
-    let totalSpeed = 0
-    let speedCount = 0
-
-    for (let i = 1; i < points.length; i++) {
-      const prev = points[i - 1]
-      const curr = points[i]
-
-      const dist = await calculateDistance(
-        prev.location.coordinates[0], prev.location.coordinates[1],
-        curr.location.coordinates[0], curr.location.coordinates[1]
-      )
-      totalDistance += dist
-
-      if (curr.speed) {
-        if (curr.speed > maxSpeed) maxSpeed = curr.speed
-        totalSpeed += curr.speed
-        speedCount++
-      }
-    }
 
     // Estimar ondas apanhadas a partir de picos de velocidade:
     // uma "onda" começa quando a velocidade sobe acima de WAVE_START_KMH,
@@ -147,7 +152,7 @@ export const endSession = async (req, res, next) => {
       status: 'completed',
       totalDistance,
       maxSpeed,
-      avgSpeed: speedCount > 0 ? totalSpeed / speedCount : 0,
+      avgSpeed,
       wavesCaught,
     })
 

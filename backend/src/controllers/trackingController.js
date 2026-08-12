@@ -1,6 +1,6 @@
 import { Op } from 'sequelize'
 import { Fin, Session, TrackingPoint, Alert, User } from '../models/index.js'
-import { checkZoneViolations, calculateDistance } from '../utils/geofencing.js'
+import { checkZoneViolationsBatch, haversineMeters } from '../utils/geofencing.js'
 import { notifyEmergencyContact } from '../utils/notifier.js'
 
 const LOW_BATTERY_THRESHOLD = 15            // % a partir do qual se dispara alerta
@@ -113,25 +113,55 @@ export const receiveTrackingData = async (req, res, next) => {
     let prevCoords = prevPoint ? prevPoint.location.coordinates : null // [lng, lat]
     let prevMs = prevPoint ? new Date(prevPoint.recordedAt).getTime() : null
 
-    let prevInsideIds = new Set()
-    if (session.safeZoneId && prevCoords) {
-      const prevInside = await checkZoneViolations(prevCoords[0], prevCoords[1], session.id)
-      prevInsideIds = new Set(prevInside.map((z) => z.id))
+    /**
+     * Geofencing do batch INTEIRO numa só query, incluindo o antecessor.
+     *
+     * Antes era uma query PostGIS por ponto, dentro do loop: com batches de até
+     * 120 pontos, 120 idas à base de dados em série num só pedido HTTP, mais
+     * outras tantas para as distâncias — ~240 queries a prender uma ligação de
+     * um pool de 10. Bastavam alguns recetores em simultâneo para esgotar o pool
+     * e pôr toda a aplicação à espera.
+     *
+     * O antecessor vai à frente na mesma chamada porque é ele que semeia o
+     * estado dentro/fora: sem isso seriam duas viagens em vez de uma. A ordem
+     * do array de saída é a ordem do array de entrada, portanto a posição 0 é o
+     * antecessor (quando existe) e o resto alinha com `novos`.
+     */
+    let zonasPorPonto = []
+    let zonasDoAntecessor = []
+    if (session.safeZoneId && (novos.length > 0 || prevCoords)) {
+      const aAvaliar = []
+      if (prevCoords) aAvaliar.push({ longitude: prevCoords[0], latitude: prevCoords[1] })
+      for (const p of novos) aAvaliar.push({ longitude: p.longitude, latitude: p.latitude })
+
+      const avaliados = await checkZoneViolationsBatch(aAvaliar, session.id)
+      if (prevCoords) {
+        zonasDoAntecessor = avaliados[0]
+        zonasPorPonto = avaliados.slice(1)
+      } else {
+        zonasPorPonto = avaliados
+      }
     }
+
+    let prevInsideIds = new Set(zonasDoAntecessor.map((z) => z.id))
 
     const rows = []
     const socketUpdates = []
     const newViolations = [] // { zone, latitude, longitude }
     let anyInDangerZone = false
 
-    for (const p of novos) {
+    for (const [i, p] of novos.entries()) {
       const { latitude, longitude } = p
       const ms = p.ts.getTime()
 
-      // Velocidade: a do device tem prioridade; senão calcula-se com distância/Δt reais
+      // Velocidade: a do device tem prioridade; senão calcula-se com distância/Δt
+      // reais. O Haversine é em JavaScript e usa o mesmo raio que o
+      // `ST_DistanceSphere` usava — é o mesmo cálculo, do lado certo da ligação.
       let speed = p.speed ?? null
       if (speed == null && prevCoords && prevMs != null) {
-        const distMeters = await calculateDistance(prevCoords[0], prevCoords[1], longitude, latitude)
+        // Atenção à ordem dos argumentos: `prevCoords` é [lng, lat] (GeoJSON),
+        // o Haversine recebe (lat, lon).
+        const distMeters = haversineMeters(prevCoords[1], prevCoords[0], latitude, longitude)
         const dt = (ms - prevMs) / 1000
         if (dt > 0) speed = (distMeters / dt) * 3.6 // m/s → km/h
       }
@@ -145,9 +175,11 @@ export const receiveTrackingData = async (req, res, next) => {
       })
       socketUpdates.push({ latitude, longitude, speed, altitude: p.altitude ?? null, recordedAt: p.ts })
 
-      // Geofencing — só alerta na TRANSIÇÃO de fora → dentro (apanha entradas a meio do batch)
+      // Geofencing — só alerta na TRANSIÇÃO de fora → dentro (apanha entradas a
+      // meio do batch). As zonas já vêm calculadas da query acima; aqui só se
+      // percorre o resultado, que é a mesma lógica de transição de sempre.
       if (session.safeZoneId) {
-        const violations = await checkZoneViolations(longitude, latitude, session.id)
+        const violations = zonasPorPonto[i] ?? []
         if (violations.length > 0) anyInDangerZone = true
         for (const zone of violations.filter((z) => !prevInsideIds.has(z.id))) {
           newViolations.push({ zone, latitude, longitude })
