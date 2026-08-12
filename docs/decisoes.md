@@ -182,3 +182,192 @@ M2) foram verificados contra o código e **não existiam** — o relatório tinh
 sido corrido contra uma worktree desatualizada. O relatório leva um aviso no
 topo em vez de ser apagado: o erro de método vale mais registado do que
 escondido, e uma auditoria deve sempre declarar contra que árvore foi corrida.
+
+---
+
+## Vaga 3 — integridade de dados e desempenho
+
+### Três achados da auditoria que já não se aplicavam
+
+Esta vaga começou por medir em vez de acreditar, e três coisas do relatório da
+Fase 1 caíram por terra. Ficam aqui porque o padrão importa mais do que os casos.
+
+**O índice composto que faltava já existia.** O § F2 pedia
+`(session_id, recorded_at)` em `tracking_points`. A constraint UNIQUE da Vaga 2
+já o criava por baixo, e o `EXPLAIN` contra 600 mil linhas mostra as três
+queries quentes dessa tabela a usá-lo (`Index Scan Backward`, `Index Only Scan`
+com `Heap Fetches: 0`). Não havia nada a fazer.
+
+**O `ON DELETE` já era explícito.** O § M4 dizia que as associações não o
+definiam e que o comportamento ficava ao critério do Sequelize. É verdade em
+`models/index.js` — e irrelevante, porque a migration inicial gravou `ON DELETE`
+explícito nas nove chaves estrangeiras. Em particular, `tracking_points` e
+`alerts` face a `sessions` **já eram CASCADE**, que era exatamente o que se
+queria. A parte da Vaga 3 com mais potencial de perda de dados era, afinal, um
+não-problema.
+
+**Os índices GiST não dão ganho nenhum hoje.** Foram criados, mas o `EXPLAIN`
+não melhora e não era suposto melhorar: o geofencing resolve a zona pela chave
+estrangeira da sessão e testa `ST_Contains` sobre **uma** linha. Entram como
+fundação para quando a tabela de zonas crescer ou quando se quiser pesquisar por
+proximidade — não como otimização do caminho atual.
+
+A lição de método é a mesma que a Vaga 2 registou sobre a auditoria de
+segurança, e agora com outra origem: um relatório escrito a partir do código
+**assume** o estado da base de dados. Duas das três coisas acima só se veem com
+`\di` e `EXPLAIN` contra dados a sério. Uma auditoria de base de dados que não
+abre a base de dados está a adivinhar.
+
+### Porque saíram dois índices de `tracking_points`
+
+`tracking_points_session_id` é prefixo estrito do composto que a constraint
+UNIQUE cria: não serve nenhuma query que o mais largo não sirva.
+`tracking_points_recorded_at` não serve query nenhuma — nada nesta aplicação
+filtra pontos só por tempo global, é sempre no contexto de uma sessão.
+
+Manter um índice inútil não é neutro. Esta é a tabela mais quente do sistema,
+uma linha por segundo por surfista, e cada índice é uma escrita a mais em cada
+INSERT. Foram largados.
+
+O argumento para manter o de `recorded_at` era uma futura purga por tempo
+(§ F9, retenção). Mas essa purga far-se-á com particionamento por
+`RANGE (recorded_at)`, que traz os seus próprios índices — e se um dia for
+preciso, volta na migration que precisar dele. Pelo mesmo raciocínio não se
+criaram índices soltos em `sessions.fin_id` nem em `alerts.session_id`, apesar
+de a auditoria os listar: ficam cobertos como prefixo esquerdo dos compostos.
+
+### A corrida das sessões ativas, e porque a constraint tem de ser parcial
+
+O `startSession` fazia *check-then-create*: verificava se havia sessão ativa e
+só depois criava. Entre a leitura de um pedido e a escrita do outro cabe um
+pedido inteiro, e o teste reproduz a corrida de forma determinística — dois
+pedidos simultâneos devolviam **201 e 201**.
+
+O estrago não é uma linha a mais. A ingestão faz
+`Session.findOne({ finId, status: 'active' })` e passa a escrever numa das duas,
+arbitrariamente; a outra nunca recebe pontos e nunca fecha. O surfista tem meia
+sessão gravada e não há erro em lado nenhum.
+
+A invariante passou para a base de dados, que é o único sítio onde pode ser
+imposta sem serializar pedidos. O índice é **parcial**
+(`WHERE status = 'active'`) porque a restrição é sobre o presente: uma quilha
+tem centenas de sessões terminadas ao longo da vida e todas são legítimas. O que
+não pode ter é duas ativas ao mesmo tempo.
+
+A verificação prévia no controller **ficou**. Não garante nada, mas dá a
+mensagem útil no caso normal, que é o sequencial. A constraint apanha o resto, e
+o `catch` traduz a violação no mesmo 409 com a mesma mensagem — distinguindo-a
+de qualquer outra violação de unicidade, para não responder "já existe uma
+sessão ativa" a um erro que é outra coisa.
+
+### `RESTRICT` em vez de `CASCADE`: falhar alto em vez de apagar em silêncio
+
+Quatro chaves estrangeiras apagavam histórico de pessoas.
+
+A pior era `alerts.safe_zone_id`, e não era teórica: o `deleteZone` é um
+endpoint que a aplicação executa hoje, e apagar uma zona de perigo apagava o
+registo de **toda a gente que alguma vez lá entrou**. Numa aplicação cujo
+propósito é a segurança de pessoas na água, isso é destruir o registo de
+incidentes porque alguém arrumou o mapa. Passou a `SET NULL`: o alerta perde a
+referência à zona, não perde o facto de ter havido uma entrada.
+
+As outras três (`sessions.user_id`, `sessions.fin_id`, `alerts.user_id`) são
+`NOT NULL`, portanto `SET NULL` estava fora de questão — ou `CASCADE` ou
+`RESTRICT`. Com `CASCADE`, um `DELETE` numa única linha de `users` levava à
+frente as sessões e, com elas, todos os `tracking_points` e `alerts`: centenas
+de milhares de linhas, sem aviso e sem rasto.
+
+Escolheu-se `RESTRICT` sabendo o que custa, e o custo está registado em
+`DIVIDA_TECNICA.md`: apagar um utilizador passa a ser impossível sem tratar
+antes o histórico dele, e não existe hoje código que o faça. Prefere-se um
+`DELETE` que falha alto a um `DELETE` que apaga o histórico de segurança de uma
+pessoa sem ninguém dar por isso.
+
+As associações em `models/index.js` passaram a declarar `onDelete` não por
+simetria estética: em desenvolvimento o `sequelize.sync({ alter })` recria as
+chaves estrangeiras a partir delas a cada arranque, e sem isso reverteria a
+migration em silêncio.
+
+### `use_spheroid => false`: escolher a continuidade em vez da exatidão
+
+O `endSession` somava a distância com uma query PostGIS por cada par de pontos
+consecutivos — 7 200 idas à base de dados numa sessão de duas horas, medidas em
+**7 602 ms**. Passou a uma query agregada: **9 ms**.
+
+O detalhe que interessa é o `use_spheroid => false`. O `ST_Length` sobre
+`geography` mede por omissão no esferoide WGS84; o `ST_DistanceSphere` que se
+usava media numa esfera. A diferença é de 0,0026 % — 0,82 m numa sessão de
+32 km. É pequena, mas é **sistemática**, e criaria uma descontinuidade entre as
+sessões gravadas antes e depois da mudança.
+
+Escolheu-se a esfera. Com ela o valor novo bate certo com o antigo até à vírgula
+flutuante (delta de 2e-7 m em 95 km), e a "exatidão" que se perde não significa
+nada ao lado do erro de um GPS de consumo, que é de metros por ponto. Quando a
+alternativa é um histórico onde a mesma distância vale duas coisas conforme a
+data, a continuidade vale mais.
+
+### O bug que a substituição destapou: `speed = 0` não é velocidade desconhecida
+
+O cálculo antigo acumulava as velocidades **dentro** do loop das distâncias:
+
+```js
+for (let i = 1; i < points.length; i++) { ...  if (curr.speed) { ... } }
+```
+
+Duas coisas erradas de uma vez. O loop começa em `i = 1` porque uma distância
+precisa de dois pontos — mas uma velocidade não, e o primeiro ponto nunca era
+contado (se o pico da sessão calhasse aí, desaparecia do resumo). E
+`if (curr.speed)` é falso para `speed === 0`, portanto os pontos parados eram
+tratados como leitura em falta.
+
+O segundo é o que interessa, e não é um erro técnico — é um erro sobre o
+domínio. `NULL` significa "não sabemos"; `0` significa "parado". São coisas
+diferentes, e num tracker de surf **estar parado à espera de uma onda é o estado
+mais comum de todos**. Descartá-lo da média inflacionava sistematicamente a
+velocidade média de toda a gente, em 4 a 5 % nas sessões medidas.
+
+Corrigiu-se em vez de se replicar. A semântica passa a ser a do SQL, que aqui é
+a correta: `avg`/`max` ignoram `NULL` e incluem `0`. As tabelas estavam vazias,
+portanto não havia histórico para ficar inconsistente — foi o momento mais
+barato que este bug alguma vez teria.
+
+### Transações: o que fica dentro, e porque o socket fica fora
+
+A ingestão escrevia pontos, alertas e metadados da quilha em três passos soltos.
+O caso mau é concreto: os pontos que atravessam a zona de perigo ficam gravados,
+o alerta que os acompanha não, e ninguém é avisado — mas o rasto no mapa mostra
+o surfista lá dentro, como se estivesse tudo bem.
+
+Ficam **dentro** da transação só as escritas. As leituras (dedup, antecessor
+cronológico, geofencing) já aconteceram antes e ficam fora de propósito: uma
+transação aberta segura uma ligação de um pool de 10, e este é o endpoint mais
+chamado do sistema.
+
+O socket ficou **depois do commit**. Emitir de dentro da transação seria
+anunciar posições que ainda podem não ser gravadas: o frontend desenharia um
+trajeto que a base de dados nunca teve, e um nadador-salvador podia ser mandado
+a um sítio por causa de um alerta desfeito no rollback. Um evento tardio é
+recuperável; um evento falso não é.
+
+O teste não verifica a ordem lendo o código — verifica-a pelo efeito. No
+instante de cada `emit`, conta os pontos a partir de **outra ligação do pool**;
+se o `emit` corresse dentro da transação, essa contagem daria zero.
+
+### Porque o `endSession` não levou transação nenhuma
+
+O `endSession` gravava métricas num `update` e meteorologia noutro, com duas
+chamadas HTTP ao IPMA pelo meio. A correção óbvia — envolver os dois numa
+transação — seria pior do que o problema: a transação passaria a atravessar as
+chamadas ao IPMA, segurando uma ligação do pool durante uma dependência externa
+que não controlamos.
+
+Buscou-se a meteorologia primeiro e escreve-se uma vez. Um único `UPDATE` é
+atómico por definição, e não é preciso transação nenhuma para o garantir. A
+melhor transação é a que não é precisa.
+
+Isto obrigou a pôr um timeout no `fetch` ao IPMA, que o Node não tem por
+omissão. O bloqueio já existia — com a ordem antiga, um IPMA pendurado também
+prendia a resposta HTTP para sempre (o teste esgota os 20 s contra o código
+antigo) — mas com a ordem nova passaria também a impedir a sessão de fechar,
+deixando a quilha presa sem poder abrir outra. É um acrescento para lá da letra
+do enunciado da vaga, feito por ser condição para a reordenação ser segura.

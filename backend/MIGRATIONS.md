@@ -34,6 +34,42 @@ Depois, a partir de `backend/`:
 npm run migrate
 ```
 
+> ### ⚠️ Migra ANTES de arrancar o servidor
+>
+> Numa base de dados nova, **corre `npm run migrate` antes do primeiro
+> `npm run dev`**. Ao contrário, a base fica num estado que as migrations já não
+> conseguem aplicar.
+>
+> **Porquê:** em desenvolvimento o arranque faz `sequelize.sync({ alter })`, que
+> cria os índices declarados nos modelos — incluindo os que uma migration ainda
+> por aplicar quer criar como *constraint*. O `sync()` não escreve nada na
+> tabela `SequelizeMeta`, portanto a migration continua pendente, e quando
+> finalmente correr encontra o nome já ocupado por um índice simples.
+>
+> Foi exatamente o que aconteceu com a `20260812000000` e o
+> `tracking_points_session_id_recorded_at_uq`:
+>
+> ```
+> ❌ Migration falhou: relation "tracking_points_session_id_recorded_at_uq" already exists
+> ```
+>
+> **Como sair disso:** largar à mão o objeto que o `sync()` criou e voltar a
+> migrar. No caso acima:
+>
+> ```bash
+> docker exec trackerfin_db psql -U postgres -d trackerfin \
+>   -c "DROP INDEX tracking_points_session_id_recorded_at_uq;"
+> npm run migrate
+> ```
+>
+> Para outro objeto, o princípio é o mesmo: comparar o que a migration quer
+> criar com o que o `sync()` já lá pôs (`\di`, `\d+ tabela`), largar o duplicado
+> e correr `npm run migrate`. **Nunca editar a migration** — ela está certa; foi
+> a base de dados que derivou.
+>
+> Em produção isto não acontece: o `sync()` nunca corre e o arranque é recusado
+> contra uma base sem migrations aplicadas.
+
 A extensão PostGIS é garantida pela própria migration inicial
 (`CREATE EXTENSION IF NOT EXISTS postgis`), pelo que não é preciso prepará-la à
 mão. O `db/init.sql` do compose continua a fazê-lo no primeiro arranque do
@@ -131,8 +167,55 @@ são redundantes por definição, e o `down` não as repõe.
 
 **Não acrescentar por cima o índice composto `(session_id, recorded_at)` da
 Fase 1**: a constraint já cria esse btree, e serve também as queries
-`ORDER BY recorded_at DESC` por sessão. O índice solto em `recorded_at` fica
-redundante mas não foi removido — é matéria de outra vaga.
+`ORDER BY recorded_at DESC` por sessão. Confirmado por `EXPLAIN` contra 600 mil
+linhas na Vaga 3 — as três queries quentes desta tabela usam-no. O índice solto
+em `recorded_at` ficou redundante e foi removido na `20260813000000`.
+
+## `20260813000000-indices-e-constraints`
+
+Três coisas de uma vez, todas sobre `sessions`, `alerts` e as colunas
+geométricas:
+
+1. **Índices** do caminho quente (`sessions (fin_id, status)`,
+   `alerts (session_id, type, created_at)`, `alerts (created_at)`), as chaves
+   estrangeiras que estavam por indexar, e GiST nas quatro colunas PostGIS.
+2. **Índice único parcial** `sessions (fin_id) WHERE status = 'active'`, que
+   impede duas sessões ativas na mesma quilha. O `up` fecha eventuais
+   duplicados pré-existentes antes de o criar (fica a sessão que começou mais
+   tarde; as outras passam a `completed` com `end_time` no último ponto de GPS
+   que receberam). Nenhum ponto nem alerta se perde — só muda o `status` — mas o
+   `down` não o repõe.
+3. **Constraints CHECK**: distâncias e velocidades não negativas, `end_time`
+   não anterior a `start_time`, bateria entre 0 e 100.
+
+**Remove** `tracking_points_session_id` e `tracking_points_recorded_at`. O
+primeiro é prefixo estrito do composto da constraint UNIQUE; o segundo não serve
+query nenhuma. O `down` repõe ambos.
+
+Os GiST **não melhoram nenhum plano hoje** e não foi por engano: o geofencing
+resolve a zona pela FK da sessão e testa `ST_Contains` sobre uma linha. Entram
+como fundação. Ver `docs/decisoes.md`.
+
+## `20260813000100-on-delete-explicito`
+
+Troca a ação `ON DELETE` de quatro chaves estrangeiras que apagavam histórico:
+`alerts.safe_zone_id` para `SET NULL`, e `sessions.user_id`, `sessions.fin_id`
+e `alerts.user_id` para `RESTRICT`.
+
+Não toca em `tracking_points.session_id` nem em `alerts.session_id` — **já eram
+`CASCADE`** desde a migration inicial.
+
+Não apaga nem altera nenhuma linha: são oito `ALTER TABLE`, dentro de uma
+transação. Mas **recria as FKs**, e o `ADD CONSTRAINT` revalida a tabela inteira
+sob `ACCESS EXCLUSIVE` lock — com histórico a sério, exige janela de manutenção.
+
+Consequência assumida: apagar um utilizador passa a exigir tratar antes as
+sessões dele. Ver `DIVIDA_TECNICA.md`.
+
+**Ao alterar `ON DELETE`, alinhar sempre `src/models/index.js` no mesmo commit.**
+O `sequelize.sync({ alter })` de desenvolvimento recria as chaves estrangeiras a
+partir das associações; sem o `onDelete` declarado lá, o próximo arranque
+reverte a migration em silêncio.
 
 ## Testes
 
