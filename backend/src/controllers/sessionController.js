@@ -80,6 +80,81 @@ export const startSession = async (req, res, next) => {
   }
 }
 
+/** Campos de meteorologia a null — o que fica gravado quando o IPMA não responde. */
+const SEM_METEOROLOGIA = {
+  weatherTemp: null,
+  weatherWindSpeed: null,
+  weatherWindDir: null,
+  weatherWaveHeight: null,
+  weatherSwellHeight: null,
+}
+
+/**
+ * Teto para as chamadas ao IPMA.
+ *
+ * Passou a existir porque a meteorologia agora é obtida ANTES de fechar a
+ * sessão (para o fecho ser uma só escrita). Com a ordem antiga, um IPMA pendurado
+ * só custava os campos de meteorologia — a sessão já estava marcada como
+ * terminada. Com a ordem nova custaria o fecho inteiro: o `fetch` do Node não
+ * tem timeout por omissão, portanto uma sessão podia nunca fechar, e a quilha
+ * ficava presa sem poder abrir outra.
+ */
+const IPMA_TIMEOUT_MS = parseInt(process.env.IPMA_TIMEOUT_MS) || 5000
+
+/**
+ * Condições do mar e do tempo na Costa da Caparica, do IPMA.
+ *
+ * Best-effort por definição: qualquer falha devolve os campos a null e a sessão
+ * fecha na mesma. Uma sessão de surf que não grava a ondulação continua a ser
+ * uma sessão válida; uma sessão que não fecha porque uma API pública está em
+ * baixo, não.
+ */
+const obterMeteorologia = async () => {
+  const pedir = async (url) => {
+    const r = await fetch(url, { signal: AbortSignal.timeout(IPMA_TIMEOUT_MS) })
+    return r.json()
+  }
+
+  try {
+    // Pontos médios das classes IPMA: <15, 15–35, 35–55, >55 km/h
+    const WIND_CLASS_KMH = { 1: 8, 2: 25, 3: 45, 4: 65 }
+    const DIR_TO_DEG = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SO: 225, SW: 225, O: 270, W: 270, NO: 315, NW: 315 }
+
+    // Data de hoje no fuso de Lisboa (o servidor pode estar em UTC)
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(new Date())
+
+    const [seaData0, cityData] = await Promise.all([
+      pedir('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day0.json'),
+      pedir('https://api.ipma.pt/open-data/forecast/meteorology/cities/daily/1110600.json'),
+    ])
+    let seaData = seaData0
+
+    // Durante a madrugada o day0 ainda é o dia anterior — usar o day1 nesse caso
+    if (seaData.forecastDate !== todayStr) {
+      try {
+        const day1 = await pedir('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day1.json')
+        if (day1.forecastDate === todayStr) seaData = day1
+      } catch { /* mantém day0 como fallback */ }
+    }
+
+    // Lisboa, costa (globalIdLocal 1111026) — closest sea forecast to Costa da Caparica
+    const sea   = seaData.data?.find(d => d.globalIdLocal === 1111026)
+    // Selecionar o dia certo pela data em vez de assumir que data[0] é hoje
+    const today = cityData.data?.find(d => d.forecastDate === todayStr) ?? cityData.data?.[0]
+
+    return {
+      weatherTemp:       today ? (parseFloat(today.tMin) + parseFloat(today.tMax)) / 2 : null,
+      weatherWindSpeed:  WIND_CLASS_KMH[today?.classWindSpeed] ?? null,
+      weatherWindDir:    DIR_TO_DEG[today?.predWindDir] ?? null,
+      weatherWaveHeight: sea ? (parseFloat(sea.waveHighMin) + parseFloat(sea.waveHighMax)) / 2 : null,
+      weatherSwellHeight: sea ? (parseFloat(sea.totalSeaMin) + parseFloat(sea.totalSeaMax)) / 2 : null,
+    }
+  } catch (weatherErr) {
+    console.warn('⚠️  Weather fetch failed (session saved without weather):', weatherErr.message)
+    return SEM_METEOROLOGIA
+  }
+}
+
 export const endSession = async (req, res, next) => {
   try {
     const session = await Session.findOne({
@@ -147,6 +222,22 @@ export const endSession = async (req, res, next) => {
       if ((lastAt - waveStartAt) / 1000 >= WAVE_MIN_SEC) wavesCaught++
     }
 
+    /**
+     * A meteorologia é obtida ANTES de escrever, para que o fecho da sessão seja
+     * UMA só escrita em vez de duas.
+     *
+     * A alternativa óbvia — envolver os dois `update` numa transação — seria
+     * pior do que o problema: a transação passaria a atravessar duas chamadas
+     * HTTP ao IPMA, segurando uma ligação de um pool de 10 durante uma
+     * dependência externa que não controlamos. Buscar primeiro e escrever uma
+     * vez dá o mesmo resultado atómico sem transação nenhuma: um único UPDATE é
+     * atómico por definição.
+     *
+     * O IPMA continua a ser best-effort — se falhar, a sessão fecha na mesma com
+     * os campos de meteorologia a null.
+     */
+    const weather = await obterMeteorologia()
+
     await session.update({
       endTime: new Date(),
       status: 'completed',
@@ -154,47 +245,8 @@ export const endSession = async (req, res, next) => {
       maxSpeed,
       avgSpeed,
       wavesCaught,
+      ...weather,
     })
-
-    // Fetch weather conditions from IPMA (Lisboa costa — Costa da Caparica area)
-    try {
-      // Pontos médios das classes IPMA: <15, 15–35, 35–55, >55 km/h
-      const WIND_CLASS_KMH = { 1: 8, 2: 25, 3: 45, 4: 65 }
-      const DIR_TO_DEG = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SO: 225, SW: 225, O: 270, W: 270, NO: 315, NW: 315 }
-
-      // Data de hoje no fuso de Lisboa (o servidor pode estar em UTC)
-      const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(new Date())
-
-      const [seaRes, cityRes] = await Promise.all([
-        fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day0.json'),
-        fetch('https://api.ipma.pt/open-data/forecast/meteorology/cities/daily/1110600.json'),
-      ])
-      let seaData  = await seaRes.json()
-      const cityData = await cityRes.json()
-
-      // Durante a madrugada o day0 ainda é o dia anterior — usar o day1 nesse caso
-      if (seaData.forecastDate !== todayStr) {
-        try {
-          const day1 = await (await fetch('https://api.ipma.pt/open-data/forecast/oceanography/daily/hp-daily-sea-forecast-day1.json')).json()
-          if (day1.forecastDate === todayStr) seaData = day1
-        } catch { /* mantém day0 como fallback */ }
-      }
-
-      // Lisboa, costa (globalIdLocal 1111026) — closest sea forecast to Costa da Caparica
-      const sea   = seaData.data?.find(d => d.globalIdLocal === 1111026)
-      // Selecionar o dia certo pela data em vez de assumir que data[0] é hoje
-      const today = cityData.data?.find(d => d.forecastDate === todayStr) ?? cityData.data?.[0]
-
-      await session.update({
-        weatherTemp:       today ? (parseFloat(today.tMin) + parseFloat(today.tMax)) / 2 : null,
-        weatherWindSpeed:  WIND_CLASS_KMH[today?.classWindSpeed] ?? null,
-        weatherWindDir:    DIR_TO_DEG[today?.predWindDir] ?? null,
-        weatherWaveHeight: sea ? (parseFloat(sea.waveHighMin) + parseFloat(sea.waveHighMax)) / 2 : null,
-        weatherSwellHeight: sea ? (parseFloat(sea.totalSeaMin) + parseFloat(sea.totalSeaMax)) / 2 : null,
-      })
-    } catch (weatherErr) {
-      console.warn('⚠️  Weather fetch failed (session saved without weather):', weatherErr.message)
-    }
 
     // Notify via Socket.io
     const io = req.app.get('io')

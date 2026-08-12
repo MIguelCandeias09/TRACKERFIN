@@ -1,4 +1,5 @@
 import { Op } from 'sequelize'
+import sequelize from '../config/database.js'
 import { Fin, Session, TrackingPoint, Alert, User } from '../models/index.js'
 import { checkZoneViolationsBatch, haversineMeters } from '../utils/geofencing.js'
 import { notifyEmergencyContact } from '../utils/notifier.js'
@@ -191,79 +192,119 @@ export const receiveTrackingData = async (req, res, next) => {
       prevMs = ms
     }
 
-    // Persistir todos os pontos de uma vez. `ignoreDuplicates` é a rede de
-    // segurança da corrida descrita acima — nunca deve haver conflito depois do
-    // pré-filtro, e se houver o INSERT sobrevive em vez de rebentar o batch todo.
-    const created = rows.length
-      ? await TrackingPoint.bulkCreate(rows, { ignoreDuplicates: true, returning: true })
-      : []
-    // Só as instâncias que receberam linha do RETURNING têm id — com
-    // `ignoreDuplicates` o Sequelize devolve sempre o array de entrada inteiro,
-    // com id a null nas que o Postgres saltou.
-    const ids = created.map((r) => r.id).filter((id) => id != null)
-    const lastPointId = ids.length ? ids[ids.length - 1] : (prevPoint?.id ?? null)
+    const ultimoDoBatch = batch.length ? batch[batch.length - 1] : null
     const stored = novos.length
-
-    // Persistir alertas de entrada em zona de perigo
-    for (const { zone, latitude, longitude } of newViolations) {
-      await Alert.create({
-        sessionId: session.id,
-        userId: session.userId,
-        safeZoneId: zone.id,
-        type: 'zone_enter',
-        message: `Surfista entrou na zona de perigo "${zone.name}"`,
-        location: { type: 'Point', coordinates: [longitude, latitude] },
-      })
-    }
+    let lastPointId = prevPoint?.id ?? null
+    let batteryAlert = null
 
     /**
-     * Metadados da quilha — atualizados em TODOS os batches, mesmo sem pontos
-     * novos. Ver relatórios_análise/02-backend.md § M14.
+     * TUDO O QUE ESCREVE VAI NUMA TRANSAÇÃO.
      *
-     * Antes, um batch inteiramente duplicado saía do controller num retorno
-     * antecipado, antes de chegar aqui: um dispositivo que reenviasse um batch
-     * antigo estava vivo e a reportar bateria, mas aparecia como desaparecido e
-     * com a bateria congelada. Numa app de segurança isso é um falso negativo —
-     * exatamente o tipo de coisa que não se pode perder.
+     * Antes: `bulkCreate` dos pontos, `Alert.create` em loop e `fin.update`
+     * corriam soltos. Uma falha a meio deixava estado parcial — e o caso mau
+     * não é abstrato: os pontos que atravessam a zona de perigo ficavam
+     * gravados, o alerta que os acompanha não, e ninguém era avisado. O rasto
+     * no mapa mostrava o surfista lá dentro como se estivesse tudo bem.
+     *
+     * O que fica DE FORA é deliberado: as leituras e o cálculo do geofencing já
+     * aconteceram acima, sem transação, para a manter o mais curta possível —
+     * uma transação aberta segura uma ligação do pool (max: 10), e este é o
+     * endpoint mais chamado do sistema.
      */
-    const ultimoDoBatch = batch.length ? batch[batch.length - 1] : null
-    const finUpdate = {}
-    // O `lastSeenAt` nunca anda para trás: um batch atrasado traz timestamps
-    // antigos, e deixá-los sobrepor-se faria uma quilha viva parecer mais velha
-    // do que já sabíamos que era.
-    const jaVistoMs = fin.lastSeenAt ? new Date(fin.lastSeenAt).getTime() : -Infinity
-    const candidatoMs = ultimoDoBatch ? ultimoDoBatch.ts.getTime() : serverNow
-    if (candidatoMs > jaVistoMs) finUpdate.lastSeenAt = new Date(candidatoMs)
-    if (batteryLevel != null) finUpdate.batteryLevel = batteryLevel
-    if (Object.keys(finUpdate).length > 0) await fin.update(finUpdate)
+    await sequelize.transaction(async (t) => {
+      // `ignoreDuplicates` é a rede de segurança da corrida descrita acima —
+      // nunca deve haver conflito depois do pré-filtro, e se houver o INSERT
+      // sobrevive em vez de rebentar o batch todo.
+      const created = rows.length
+        ? await TrackingPoint.bulkCreate(rows, {
+            ignoreDuplicates: true,
+            returning: true,
+            transaction: t,
+          })
+        : []
+      // Só as instâncias que receberam linha do RETURNING têm id — com
+      // `ignoreDuplicates` o Sequelize devolve sempre o array de entrada
+      // inteiro, com id a null nas que o Postgres saltou.
+      const ids = created.map((r) => r.id).filter((id) => id != null)
+      if (ids.length) lastPointId = ids[ids.length - 1]
 
-    // Alerta de bateria fraca (com cooldown para não inundar a cada batch)
-    let batteryAlert = null
-    if (batteryLevel != null && batteryLevel <= LOW_BATTERY_THRESHOLD) {
-      const recent = await Alert.findOne({
-        where: {
-          sessionId: session.id,
-          type: 'low_battery',
-          createdAt: { [Op.gte]: new Date(Date.now() - LOW_BATTERY_COOLDOWN_MS) },
-        },
-      })
-      if (!recent) {
-        batteryAlert = await Alert.create({
-          sessionId: session.id,
-          userId: session.userId,
-          type: 'low_battery',
-          message: `Bateria fraca na quilha "${fin.name || fin.finUid}" (${batteryLevel}%)`,
-          // A última posição conhecida do batch, mesmo que o ponto já estivesse
-          // gravado: para acudir a uma quilha sem bateria interessa onde ela
-          // está, não se aquele ponto era novo.
-          location: ultimoDoBatch
-            ? { type: 'Point', coordinates: [ultimoDoBatch.longitude, ultimoDoBatch.latitude] }
-            : null,
-        })
+      // Alertas de entrada em zona de perigo
+      for (const { zone, latitude, longitude } of newViolations) {
+        await Alert.create(
+          {
+            sessionId: session.id,
+            userId: session.userId,
+            safeZoneId: zone.id,
+            type: 'zone_enter',
+            message: `Surfista entrou na zona de perigo "${zone.name}"`,
+            location: { type: 'Point', coordinates: [longitude, latitude] },
+          },
+          { transaction: t }
+        )
       }
-    }
 
-    // Emitir atualizações em tempo real
+      /**
+       * Metadados da quilha — atualizados em TODOS os batches, mesmo sem pontos
+       * novos. Ver relatórios_análise/02-backend.md § M14.
+       *
+       * Antes, um batch inteiramente duplicado saía do controller num retorno
+       * antecipado, antes de chegar aqui: um dispositivo que reenviasse um batch
+       * antigo estava vivo e a reportar bateria, mas aparecia como desaparecido e
+       * com a bateria congelada. Numa app de segurança isso é um falso negativo —
+       * exatamente o tipo de coisa que não se pode perder.
+       */
+      const finUpdate = {}
+      // O `lastSeenAt` nunca anda para trás: um batch atrasado traz timestamps
+      // antigos, e deixá-los sobrepor-se faria uma quilha viva parecer mais velha
+      // do que já sabíamos que era.
+      const jaVistoMs = fin.lastSeenAt ? new Date(fin.lastSeenAt).getTime() : -Infinity
+      const candidatoMs = ultimoDoBatch ? ultimoDoBatch.ts.getTime() : serverNow
+      if (candidatoMs > jaVistoMs) finUpdate.lastSeenAt = new Date(candidatoMs)
+      if (batteryLevel != null) finUpdate.batteryLevel = batteryLevel
+      if (Object.keys(finUpdate).length > 0) await fin.update(finUpdate, { transaction: t })
+
+      // Alerta de bateria fraca (com cooldown para não inundar a cada batch).
+      // A leitura do cooldown vai na transação para decidir sobre o mesmo estado
+      // em que vai escrever.
+      if (batteryLevel != null && batteryLevel <= LOW_BATTERY_THRESHOLD) {
+        const recent = await Alert.findOne({
+          where: {
+            sessionId: session.id,
+            type: 'low_battery',
+            createdAt: { [Op.gte]: new Date(Date.now() - LOW_BATTERY_COOLDOWN_MS) },
+          },
+          transaction: t,
+        })
+        if (!recent) {
+          batteryAlert = await Alert.create(
+            {
+              sessionId: session.id,
+              userId: session.userId,
+              type: 'low_battery',
+              message: `Bateria fraca na quilha "${fin.name || fin.finUid}" (${batteryLevel}%)`,
+              // A última posição conhecida do batch, mesmo que o ponto já
+              // estivesse gravado: para acudir a uma quilha sem bateria
+              // interessa onde ela está, não se aquele ponto era novo.
+              location: ultimoDoBatch
+                ? { type: 'Point', coordinates: [ultimoDoBatch.longitude, ultimoDoBatch.latitude] }
+                : null,
+            },
+            { transaction: t }
+          )
+        }
+      }
+    })
+
+    /**
+     * A partir daqui a transação está COMMITADA. É a única altura em que se pode
+     * emitir.
+     *
+     * Emitir de dentro da transação seria anunciar posições e alertas que ainda
+     * podem não ser gravados: o frontend desenharia um trajeto que a base de
+     * dados nunca teve, e um nadador-salvador seria mandado a um sítio por causa
+     * de um alerta que rebentou no rollback. Um evento tardio é recuperável; um
+     * evento falso não é.
+     */
     const io = req.app.get('io')
     if (io) {
       // Um update por ponto, em ordem — o frontend desenha o trail ponto-a-ponto

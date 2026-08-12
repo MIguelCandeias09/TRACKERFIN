@@ -46,6 +46,10 @@ delete process.env.SMTP_HOST
 // setupFile repõe os contadores entre casos, portanto 5 é seguro.
 process.env.M2M_RATE_LIMIT_MAX = process.env.M2M_RATE_LIMIT_MAX || '5'
 
+// Teto das chamadas ao IPMA (5 s em produção). Baixado para o teste do IPMA
+// pendurado não gastar 5 segundos à espera do AbortSignal.
+process.env.IPMA_TIMEOUT_MS = process.env.IPMA_TIMEOUT_MS || '300'
+
 export const maintenanceDbConfig = {
   host: process.env.DB_HOST,
   port: parseInt(process.env.DB_PORT),
