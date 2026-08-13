@@ -1,29 +1,51 @@
 import { useQuery } from '@tanstack/react-query'
 import { FiClock, FiNavigation, FiZap, FiActivity, FiTrendingUp, FiCalendar } from 'react-icons/fi'
 import sessionService from '../services/sessionService'
+import { formatDuration, formatSpeed } from '../utils/formatters'
+import { ErrorBanner } from '../components/ui'
+
+// Teto de sessões trazidas para agregar no cliente. A agregação certa é um
+// endpoint no backend, que não existe — até existir, os rótulos dizem sobre
+// quantas sessões é que cada número foi calculado, em vez de mentirem
+// "histórico completo". Ver DIVIDA_TECNICA.md.
+const STATS_LIMIT = 100
 
 // --- helpers ---
-const formatDuration = (ms) => {
-  const mins = Math.floor(ms / 60000)
-  const hrs = Math.floor(mins / 60)
-  const rem = mins % 60
-  return hrs > 0 ? `${hrs}h ${rem}m` : `${mins}m`
-}
-
 const monthName = (date) =>
   date.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
 
 function Statistics() {
-  // Fetch up to 100 sessions to compute stats
-  const { data: sessions = [], isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['sessions-stats'],
-    queryFn: () => sessionService.getAll({ limit: 100 }),
+    queryFn: () => sessionService.getAll({ limit: STATS_LIMIT }),
   })
+
+  const sessions = data?.sessions ?? []
+  const total = data?.total ?? 0
+  const isTruncated = total > sessions.length
+  // "últimas 100 de 247 sessões" quando há truncatura; nada quando não há
+  const scopeLabel = isTruncated
+    ? `últimas ${sessions.length} de ${total} sessões`
+    : 'histórico completo'
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="w-8 h-8 border-4 border-gray-200 border-t-cyan-500 rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <div className="animate-fadeInUp">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-gray-900">Estatísticas</h1>
+        </div>
+        <ErrorBanner
+          message="Não foi possível carregar as tuas sessões para analisar."
+          onRetry={refetch}
+        />
       </div>
     )
   }
@@ -82,33 +104,33 @@ function Statistics() {
       bg: 'bg-violet-50',
     },
     {
-      label: 'Velocidade Média Global',
-      value: globalAvgSpeed > 0 ? `${globalAvgSpeed.toFixed(1)} km/h` : '—',
-      sub: 'todas as sessões',
+      label: 'Velocidade Média',
+      value: globalAvgSpeed > 0 ? formatSpeed(globalAvgSpeed) : '—',
+      sub: scopeLabel,
       icon: FiZap,
       color: 'text-amber-500',
       bg: 'bg-amber-50',
     },
     {
-      label: 'Distância Total Percorrida',
+      label: isTruncated ? 'Distância Percorrida' : 'Distância Total Percorrida',
       value: `${totalDistanceKm.toFixed(1)} km`,
-      sub: `${completed.length} sessões concluídas`,
+      sub: `${completed.length} sessões concluídas · ${scopeLabel}`,
       icon: FiNavigation,
       color: 'text-emerald-500',
       bg: 'bg-emerald-50',
     },
     {
-      label: 'Tempo Total na Água',
+      label: isTruncated ? 'Tempo na Água' : 'Tempo Total na Água',
       value: totalMs > 0 ? formatDuration(totalMs) : '—',
-      sub: 'histórico completo',
+      sub: scopeLabel,
       icon: FiActivity,
       color: 'text-rose-500',
       bg: 'bg-rose-50',
     },
     {
       label: 'Velocidade Máxima',
-      value: globalMaxSpeed > 0 ? `${globalMaxSpeed.toFixed(1)} km/h` : '—',
-      sub: 'recorde pessoal',
+      value: globalMaxSpeed > 0 ? formatSpeed(globalMaxSpeed) : '—',
+      sub: isTruncated ? scopeLabel : 'recorde pessoal',
       icon: FiTrendingUp,
       color: 'text-orange-500',
       bg: 'bg-orange-50',
@@ -156,7 +178,7 @@ function Statistics() {
                   {/* Tooltip */}
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity bg-gray-900 text-white text-xs rounded px-2 py-1 whitespace-nowrap pointer-events-none mb-1">
                     {d.distance.toFixed(2)} km
-                    {d.speed > 0 && ` · ${d.speed.toFixed(1)} km/h`}
+                    {d.speed > 0 && ` · ${formatSpeed(d.speed)}`}
                   </div>
                   {/* Bar */}
                   <div
@@ -202,7 +224,7 @@ function Statistics() {
                         {s.totalDistance ? `${(s.totalDistance / 1000).toFixed(2)} km` : '—'}
                       </td>
                       <td className="px-5 py-3 text-gray-600 hidden sm:table-cell">
-                        {s.maxSpeed ? `${s.maxSpeed.toFixed(1)} km/h` : '—'}
+                        {s.maxSpeed ? formatSpeed(s.maxSpeed) : '—'}
                       </td>
                       <td className="px-5 py-3 text-gray-600 hidden md:table-cell">
                         {s.fin?.name || '—'}

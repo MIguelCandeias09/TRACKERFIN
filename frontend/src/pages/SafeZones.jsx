@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import { FiMapPin, FiShield, FiInfo, FiChevronRight } from 'react-icons/fi'
 import zoneService from '../services/zoneService'
 import ZoneMapEditor from '../components/features/Maps/ZoneMapEditor'
+import { ErrorBanner } from '../components/ui'
 
 function SafeZones() {
   const [selectedId, setSelectedId] = useState(null)
 
   // Load pre-defined zone templates (system-defined, read-only, from DB)
-  const { data: templates = [], isLoading } = useQuery({
+  const { data: templates = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['zone-templates'],
     queryFn: zoneService.getTemplates,
   })
@@ -35,7 +36,7 @@ function SafeZones() {
         </div>
         <div className="flex items-center gap-2 px-3 py-1.5 bg-cyan-50 border border-cyan-200 rounded-lg text-xs text-cyan-700 font-medium">
           <FiShield size={13} />
-          {templates.length} zonas disponíveis
+          {isError ? 'zonas indisponíveis' : `${templates.length} zonas disponíveis`}
         </div>
       </div>
 
@@ -48,8 +49,11 @@ function SafeZones() {
         </p>
       </div>
 
-      {/* Main layout: Map + Sidebar */}
-      <div className="flex-1 flex gap-4 min-h-0">
+      {/* Main layout: Map + Sidebar.
+          Em telemóvel — o dispositivo provável na praia — empilha, com o mapa
+          por cima da lista. Era `flex` sem variante, portanto o mapa ficava
+          espremido ao lado de uma coluna fixa de 288px. */}
+      <div className="flex-1 flex flex-col lg:flex-row gap-4 min-h-0">
         {/* Map */}
         <div className="flex-1 min-w-0">
           <ZoneMapEditor
@@ -59,12 +63,12 @@ function SafeZones() {
             showTemplates={false}
             drawMode={false}
             onZoneClick={(id) => setSelectedId(id === selectedId ? null : id)}
-            className="h-full min-h-[500px]"
+            className="h-full min-h-[320px] lg:min-h-[500px]"
           />
         </div>
 
         {/* Sidebar: zone list */}
-        <div className="w-72 flex-shrink-0 flex flex-col min-h-0 gap-3">
+        <div className="w-full lg:w-72 flex-shrink-0 flex flex-col min-h-0 gap-3">
           <div className="bg-white rounded-xl border border-gray-200 flex-1 flex flex-col min-h-0">
             <div className="px-4 py-3 border-b border-gray-100 flex-shrink-0">
               <h3 className="text-sm font-bold text-gray-900">Praias da Costa da Caparica</h3>
@@ -77,17 +81,22 @@ function SafeZones() {
                   <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                   <p className="text-xs text-gray-400">A carregar zonas...</p>
                 </div>
+              ) : isError ? (
+                <div className="p-4">
+                  <ErrorBanner message="Não foi possível carregar as zonas." onRetry={refetch} />
+                </div>
               ) : templates.length === 0 ? (
                 <div className="p-6 text-center">
                   <FiShield size={24} className="text-gray-300 mx-auto mb-2" />
                   <p className="text-sm text-gray-500">Sem zonas disponíveis</p>
                 </div>
               ) : (
-                templates.map((template, i) => {
+                templates.map((template) => {
                   const isSelected = selectedId === template.id
                   return (
                     <button
-                      key={i}
+                      key={template.id}
+                      aria-pressed={isSelected}
                       onClick={() => setSelectedId(isSelected ? null : template.id)}
                       className={`w-full text-left px-4 py-3 transition-colors flex items-center gap-3 ${
                         isSelected

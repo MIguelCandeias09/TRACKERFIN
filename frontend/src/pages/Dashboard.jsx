@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { FiPlay, FiSquare, FiActivity, FiNavigation, FiZap, FiClock, FiChevronRight, FiCrosshair, FiWind, FiDroplet, FiThermometer, FiRefreshCw, FiUsers, FiShield, FiAlertTriangle, FiSettings } from 'react-icons/fi'
 import useAuthStore from '../stores/useAuthStore'
 import useSessionStore from '../stores/useSessionStore'
+import useSocketStore from '../stores/useSocketStore'
 import sessionService from '../services/sessionService'
 import finService from '../services/finService'
 import zoneService from '../services/zoneService'
@@ -11,9 +12,14 @@ import { Modal } from '../components/common/SharedComponents'
 import { ErrorBanner } from '../components/ui'
 import LiveTrackingMiniMap from '../components/features/Maps/LiveTrackingMiniMap'
 import useCountUp from '../hooks/useCountUp'
+import { formatSpeed } from '../utils/formatters'
 import api from '../services/api'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
+
+// "a, b e c" — enumeração legível em português
+const joinPt = (items) =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`
 
 // Valor numérico animado (conta de 0 até ao valor final ao montar)
 function CountUpValue({ value, decimals = 0, suffix = '' }) {
@@ -237,35 +243,56 @@ function Dashboard() {
 function UserDashboard({ user, pendingLifeguard = false }) {
   const queryClient = useQueryClient()
   const { activeSession, setActiveSession, clearActiveSession, livePosition, trailCoords } = useSessionStore()
+  const lastTrackingUpdate = useSocketStore((s) => s.lastTrackingUpdate)
   const [startModal, setStartModal] = useState(false)
   const [selectedFin, setSelectedFin] = useState('')
   const [selectedZone, setSelectedZone] = useState('')
 
-  // Load active session from backend on mount (survives page refresh)
+  // Recupera a sessão ativa do backend (sobrevive a um refresh da página).
+  // Era um `useEffect` com `.catch(() => {})`: se esta chamada falhasse, uma
+  // sessão a decorrer ficava simplesmente invisível, sem erro em lado nenhum.
+  // Como useQuery, a falha é observável e tem retry.
+  const {
+    data: activeFromServer,
+    isError: activeSessionError,
+    refetch: refetchActiveSession,
+  } = useQuery({
+    queryKey: ['sessions', { status: 'active', limit: 1 }],
+    queryFn: () => sessionService.getAll({ status: 'active', limit: 1 }),
+    enabled: !activeSession,
+  })
+
   useEffect(() => {
-    if (activeSession) return // already have one
-    sessionService.getAll({ status: 'active', limit: 1 }).then((sessions) => {
-      if (sessions.length > 0) {
-        setActiveSession(sessions[0])
-      }
-    }).catch(() => {}) // ignore errors silently
-  }, [])
+    if (activeSession) return
+    const found = activeFromServer?.sessions?.[0]
+    if (found) setActiveSession(found)
+  }, [activeFromServer, activeSession, setActiveSession])
 
-
-  const { data: fins = [] } = useQuery({
+  const { data: fins = [], isError: finsError, refetch: refetchFins } = useQuery({
     queryKey: ['fins'],
     queryFn: finService.getMyFins,
   })
 
-  const { data: zones = [] } = useQuery({
+  const { data: zones = [], isError: zonesError, refetch: refetchZones } = useQuery({
     queryKey: ['zones'],
     queryFn: zoneService.getAll,
   })
 
-  const { data: sessions = [], isError: sessionsError, refetch: refetchSessions } = useQuery({
+  const { data: recentSessions, isError: sessionsError, refetch: refetchSessions } = useQuery({
     queryKey: ['sessions', { limit: 5 }],
     queryFn: () => sessionService.getAll({ limit: 5 }),
   })
+  const sessions = recentSessions?.sessions ?? []
+
+  // Um banner só, a dizer o que falhou, em vez de uma pilha de banners iguais.
+  // Sem isto, uma API em baixo era indistinguível de uma conta vazia: a página
+  // mostrava "Sem quilhas registadas" e "Ainda não tens sessões".
+  const failedLoads = [
+    sessionsError && { label: 'as tuas sessões', retry: refetchSessions },
+    finsError && { label: 'as tuas quilhas', retry: refetchFins },
+    zonesError && { label: 'as zonas', retry: refetchZones },
+    activeSessionError && { label: 'a sessão ativa', retry: refetchActiveSession },
+  ].filter(Boolean)
 
   const startMutation = useMutation({
     mutationFn: (data) => sessionService.create(data),
@@ -293,20 +320,23 @@ function UserDashboard({ user, pendingLifeguard = false }) {
     })
   }
 
-  // Calculate stats from recent sessions
-  const totalSessions = sessions.length
-  const totalDistance = sessions.reduce((sum, s) => sum + (s.totalDistance || 0), 0)
-  const maxSpeed = sessions.reduce((max, s) => Math.max(max, s.maxSpeed || 0), 0)
-  const totalWaves = sessions.reduce((sum, s) => sum + (s.wavesCaught || 0), 0)
+  // Agregados calculados sobre as sessões recentes que esta página carrega —
+  // NÃO sobre o histórico. Estavam rotulados como "Distância Total", o que era
+  // falso para quem tem mais do que RECENT_LIMIT sessões. A contagem de sessões
+  // é a única que pode ser real, porque o backend devolve o `total`.
+  const totalSessions = recentSessions?.total ?? sessions.length
+  const recentDistance = sessions.reduce((sum, s) => sum + (s.totalDistance || 0), 0)
+  const recentMaxSpeed = sessions.reduce((max, s) => Math.max(max, s.maxSpeed || 0), 0)
+  const recentWaves = sessions.reduce((sum, s) => sum + (s.wavesCaught || 0), 0)
 
   // Weather — IPMA · Costa da Caparica (Lisboa costa + Almada)
   const { data: weather, isLoading: weatherLoading } = useQuery(IPMA_WEATHER_QUERY)
 
   const stats = [
     { label: 'Sessões', value: totalSessions, decimals: 0, suffix: '', icon: FiActivity, color: 'text-cyan-500', bg: 'bg-cyan-50' },
-    { label: 'Distância Total', value: totalDistance / 1000, decimals: 1, suffix: ' km', icon: FiNavigation, color: 'text-emerald-500', bg: 'bg-emerald-50' },
-    { label: 'Vel. Máxima', value: maxSpeed, decimals: 1, suffix: ' km/h', icon: FiZap, color: 'text-amber-500', bg: 'bg-amber-50' },
-    { label: 'Ondas', value: totalWaves, decimals: 0, suffix: '', icon: FiCrosshair, color: 'text-violet-500', bg: 'bg-violet-50' },
+    { label: `Distância · últimas ${sessions.length}`, value: recentDistance / 1000, decimals: 1, suffix: ' km', icon: FiNavigation, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { label: `Vel. máx · últimas ${sessions.length}`, value: recentMaxSpeed, decimals: 1, suffix: ' km/h', icon: FiZap, color: 'text-amber-500', bg: 'bg-amber-50' },
+    { label: `Ondas · últimas ${sessions.length}`, value: recentWaves, decimals: 0, suffix: '', icon: FiCrosshair, color: 'text-violet-500', bg: 'bg-violet-50' },
   ]
 
   return (
@@ -354,9 +384,13 @@ function UserDashboard({ user, pendingLifeguard = false }) {
         )}
       </div>
 
-      {/* Erro de carregamento das sessões (antes ficava silencioso) */}
-      {sessionsError && (
-        <ErrorBanner className="mb-6" message="Não foi possível carregar as tuas sessões." onRetry={refetchSessions} />
+      {/* Falhas de carregamento (antes ficavam silenciosas e pareciam "sem dados") */}
+      {failedLoads.length > 0 && (
+        <ErrorBanner
+          className="mb-6"
+          message={`Não foi possível carregar ${joinPt(failedLoads.map((f) => f.label))}.`}
+          onRetry={() => failedLoads.forEach((f) => f.retry())}
+        />
       )}
 
       {/* Active Session Banner */}
@@ -376,7 +410,7 @@ function UserDashboard({ user, pendingLifeguard = false }) {
             {livePosition && (
               <span className="text-cyan-700 font-mono">
                 {livePosition.lat.toFixed(5)}, {livePosition.lng.toFixed(5)}
-                {livePosition.speed != null && ` · ${livePosition.speed.toFixed(1)} km/h`}
+                {livePosition.speed != null && ` · ${formatSpeed(livePosition.speed)}`}
               </span>
             )}
             <div className="flex items-center gap-1 text-sm font-mono text-cyan-700">
@@ -395,7 +429,8 @@ function UserDashboard({ user, pendingLifeguard = false }) {
             longitude={livePosition.lng}
             speed={livePosition.speed}
             safeZone={activeSession.safeZone}
-            initialTrail={trailCoords}
+            trail={trailCoords}
+            lastUpdateAt={lastTrackingUpdate}
             className="h-64"
           />
         </div>
@@ -546,7 +581,7 @@ function UserDashboard({ user, pendingLifeguard = false }) {
                       {session.totalDistance ? `${(session.totalDistance / 1000).toFixed(1)} km` : '—'}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-600 hidden md:table-cell">
-                      {session.maxSpeed ? `${session.maxSpeed.toFixed(1)} km/h` : '—'}
+                      {session.maxSpeed ? formatSpeed(session.maxSpeed) : '—'}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-full ${

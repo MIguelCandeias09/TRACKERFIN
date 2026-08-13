@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { FiActivity, FiChevronLeft, FiChevronRight, FiClock, FiNavigation } from 'react-icons/fi'
 import sessionService from '../services/sessionService'
+import { formatInterval } from '../utils/formatters'
+import { ErrorBanner } from '../components/ui'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 
@@ -12,7 +14,7 @@ function Sessions() {
   const [page, setPage] = useState(0)
   const [statusFilter, setStatusFilter] = useState('')
 
-  const { data: sessions = [], isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['sessions', { status: statusFilter || undefined, limit: PAGE_SIZE, offset: page * PAGE_SIZE }],
     queryFn: () => sessionService.getAll({
       status: statusFilter || undefined,
@@ -21,14 +23,12 @@ function Sessions() {
     }),
   })
 
-  const formatDuration = (start, end) => {
-    if (!start || !end) return '—'
-    const ms = new Date(end) - new Date(start)
-    const mins = Math.floor(ms / 60000)
-    const hrs = Math.floor(mins / 60)
-    const rem = mins % 60
-    return hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`
-  }
+  const sessions = data?.sessions ?? []
+  const total = data?.total ?? 0
+  // "Seguinte" era desativado por `sessions.length < PAGE_SIZE`: numa última
+  // página com exactamente PAGE_SIZE itens, o botão ficava ativo e levava a uma
+  // página vazia. Com o `total` do backend a fronteira é exacta.
+  const hasNextPage = (page + 1) * PAGE_SIZE < total
 
   if (isLoading) {
     return (
@@ -57,8 +57,17 @@ function Sessions() {
         </select>
       </div>
 
+      {/* Uma falha de rede não pode parecer "não tens sessões" */}
+      {isError && (
+        <ErrorBanner
+          className="mb-4"
+          message="Não foi possível carregar as tuas sessões."
+          onRetry={refetch}
+        />
+      )}
+
       {/* Sessions list */}
-      {sessions.length === 0 ? (
+      {isError ? null : sessions.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-100 p-12 text-center">
           <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <FiActivity size={28} className="text-gray-400" />
@@ -97,7 +106,7 @@ function Sessions() {
                 <div className="flex items-center gap-4 sm:gap-6 text-sm">
                   <div className="flex items-center gap-1.5 text-gray-600">
                     <FiClock size={14} className="text-gray-400" />
-                    <span>{formatDuration(session.startTime, session.endTime)}</span>
+                    <span>{formatInterval(session.startTime, session.endTime)}</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-gray-600">
                     <FiNavigation size={14} className="text-gray-400" />
@@ -127,10 +136,12 @@ function Sessions() {
           >
             <FiChevronLeft size={16} /> Anterior
           </button>
-          <span className="text-sm text-gray-500">Página {page + 1}</span>
+          <span className="text-sm text-gray-500">
+            Página {page + 1} de {Math.max(1, Math.ceil(total / PAGE_SIZE))}
+          </span>
           <button
             onClick={() => setPage((p) => p + 1)}
-            disabled={sessions.length < PAGE_SIZE}
+            disabled={!hasNextPage}
             className="flex items-center gap-1 px-3 py-2 text-sm text-gray-600 hover:text-gray-900 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           >
             Seguinte <FiChevronRight size={16} />

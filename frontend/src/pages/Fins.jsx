@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { FiPlus, FiLink, FiEdit2, FiTrash2, FiBluetooth, FiBattery, FiClock } from 'react-icons/fi'
 import finService from '../services/finService'
 import { Modal } from '../components/common/SharedComponents'
+import { ErrorBanner } from '../components/ui'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 
@@ -13,7 +14,7 @@ function Fins() {
   const [editingFin, setEditingFin] = useState(null)
   const [form, setForm] = useState({ finUid: '', name: '' })
 
-  const { data: fins = [], isLoading } = useQuery({
+  const { data: fins = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['fins'],
     queryFn: finService.getMyFins,
   })
@@ -95,8 +96,17 @@ function Fins() {
         </div>
       </div>
 
+      {/* Uma API em baixo não pode parecer "não tens quilhas" */}
+      {isError && (
+        <ErrorBanner
+          className="mb-4"
+          message="Não foi possível carregar as tuas quilhas."
+          onRetry={refetch}
+        />
+      )}
+
       {/* Fins Grid */}
-      {fins.length === 0 ? (
+      {isError ? null : fins.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-100 p-12 text-center">
           <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <FiBluetooth size={28} className="text-gray-400" />

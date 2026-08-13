@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
@@ -9,34 +9,51 @@ import {
   ZONE_BORDER_COLOR,
   ZONE_BORDER_WIDTH,
 } from '../../../config/mapConfig'
+import { formatSpeed } from '../../../utils/formatters'
+import LiveStatusBadge from '../../common/LiveStatusBadge'
+
+const EMPTY_FEATURE_COLLECTION = { type: 'FeatureCollection', features: [] }
 
 /**
  * Compact real-time tracking map for the Dashboard active session banner.
- * Shows the surfer's current position, accumulates a trail, and optionally
- * renders the associated safe zone polygon.
+ *
+ * O trilho vem da `useSessionStore` pela prop `trail` e é desenhado tal como
+ * chega. O componente já teve um `trailRef` próprio, que crescia sem teto
+ * nenhum enquanto a store cortava aos 1 000 pontos — duas fontes de verdade a
+ * discordar, e uma cópia completa do array a cada posição nova. Agora há uma
+ * só, e o `setData` recebe a referência da store sem a copiar.
  */
-function LiveTrackingMiniMap({ latitude, longitude, speed, safeZone = null, initialTrail = [], className = '' }) {
+function LiveTrackingMiniMap({ latitude, longitude, speed, safeZone = null, trail = [], lastUpdateAt = null, className = '' }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const markerRef = useRef(null)
-  // Seeded from store on mount — filtra pares [lng, lat] inválidos por segurança
-  const trailRef = useRef(
-    initialTrail.filter((c) => Array.isArray(c) && c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))
-  )
+  const [styleReady, setStyleReady] = useState(false)
+
+  // Enquadramento inicial, fotografado no primeiro render: se a sessão já
+  // vinha a decorrer (navegámos para cá com trilho acumulado), abre no último
+  // ponto conhecido em vez de saltar para o centro da Caparica.
+  //
+  // `useState` com inicializador preguiçoso em vez de uma ref escrita durante
+  // o render — o valor é calculado uma vez e nunca mais muda, que é
+  // exactamente o que o efeito de init precisa, sem o passar a depender do
+  // trilho (senão recriava o mapa a cada posição nova).
+  const [initialView] = useState(() => {
+    const lastKnown = trail[trail.length - 1]
+    return {
+      center: lastKnown ?? (latitude && longitude ? [longitude, latitude] : COSTA_CAPARICA_CENTER),
+      zoom: (lastKnown || (latitude && longitude)) ? 14.5 : 13,
+    }
+  })
 
   // Initialize map (once)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
-    const lastKnown = trailRef.current[trailRef.current.length - 1]
-    const center = lastKnown ?? (latitude && longitude ? [longitude, latitude] : COSTA_CAPARICA_CENTER)
-    const zoom = (lastKnown || (latitude && longitude)) ? 14.5 : 13
-
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: TILE_STYLE,
-      center,
-      zoom,
+      center: initialView.center,
+      zoom: initialView.zoom,
       attributionControl: false,
     })
 
@@ -45,35 +62,26 @@ function LiveTrackingMiniMap({ latitude, longitude, speed, safeZone = null, init
 
     map.on('load', () => {
       // Safe zone polygon
-      if (safeZone?.geometry?.coordinates) {
-        map.addSource('safe-zone', {
-          type: 'geojson',
-          data: { type: 'Feature', geometry: safeZone.geometry },
-        })
-        map.addLayer({
-          id: 'safe-zone-fill',
-          type: 'fill',
-          source: 'safe-zone',
-          paint: { 'fill-color': ZONE_FILL_COLOR, 'fill-opacity': ZONE_FILL_OPACITY },
-        })
-        map.addLayer({
-          id: 'safe-zone-border',
-          type: 'line',
-          source: 'safe-zone',
-          paint: {
-            'line-color': ZONE_BORDER_COLOR,
-            'line-width': ZONE_BORDER_WIDTH,
-            'line-dasharray': [4, 2],
-          },
-        })
-      }
-
-      // Trail line source (pre-filled if resuming an existing session)
-      const seedCoords = trailRef.current.length >= 2 ? [...trailRef.current] : []
-      map.addSource('trail', {
-        type: 'geojson',
-        data: { type: 'Feature', geometry: { type: 'LineString', coordinates: seedCoords } },
+      map.addSource('safe-zone', { type: 'geojson', data: EMPTY_FEATURE_COLLECTION })
+      map.addLayer({
+        id: 'safe-zone-fill',
+        type: 'fill',
+        source: 'safe-zone',
+        paint: { 'fill-color': ZONE_FILL_COLOR, 'fill-opacity': ZONE_FILL_OPACITY },
       })
+      map.addLayer({
+        id: 'safe-zone-border',
+        type: 'line',
+        source: 'safe-zone',
+        paint: {
+          'line-color': ZONE_BORDER_COLOR,
+          'line-width': ZONE_BORDER_WIDTH,
+          'line-dasharray': [4, 2],
+        },
+      })
+
+      // Trail line
+      map.addSource('trail', { type: 'geojson', data: EMPTY_FEATURE_COLLECTION })
       map.addLayer({
         id: 'trail-glow',
         type: 'line',
@@ -88,65 +96,62 @@ function LiveTrackingMiniMap({ latitude, longitude, speed, safeZone = null, init
         paint: { 'line-color': '#0891b2', 'line-width': 3 },
       })
 
-      // Pulsing marker for current position
-      if (latitude && longitude) {
-        const el = createPulsingDot()
-        markerRef.current = new maplibregl.Marker({ element: el })
-          .setLngLat([longitude, latitude])
-          .addTo(map)
-
-        trailRef.current = [[longitude, latitude]]
-      }
+      setStyleReady(true)
     })
 
     return () => {
+      setStyleReady(false)
       map.remove()
       mapRef.current = null
       markerRef.current = null
-      trailRef.current = []
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Update position when lat/lng change
+  // Safe zone (reativa)
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !latitude || !longitude) return
+    if (!map || !styleReady) return
+    const src = map.getSource('safe-zone')
+    if (!src) return
+
+    src.setData(
+      safeZone?.geometry?.coordinates
+        ? { type: 'Feature', geometry: safeZone.geometry }
+        : EMPTY_FEATURE_COLLECTION,
+    )
+  }, [safeZone, styleReady])
+
+  // Trilho (reativo — sem cópia; a store nunca muta o array no sítio)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !styleReady) return
+    const src = map.getSource('trail')
+    if (!src) return
+
+    src.setData(
+      trail.length >= 2
+        ? { type: 'Feature', geometry: { type: 'LineString', coordinates: trail } }
+        : EMPTY_FEATURE_COLLECTION,
+    )
+  }, [trail, styleReady])
+
+  // Posição atual: marcador + pan suave
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !styleReady || !latitude || !longitude) return
 
     const pos = [longitude, latitude]
 
-    // Update or create marker
     if (markerRef.current) {
       markerRef.current.setLngLat(pos)
-    } else if (map.isStyleLoaded()) {
-      const el = createPulsingDot()
-      markerRef.current = new maplibregl.Marker({ element: el })
+    } else {
+      markerRef.current = new maplibregl.Marker({ element: createPulsingDot() })
         .setLngLat(pos)
         .addTo(map)
     }
 
-    // Accumulate trail
-    const trail = trailRef.current
-    const last = trail[trail.length - 1]
-    if (!last || last[0] !== pos[0] || last[1] !== pos[1]) {
-      trail.push(pos)
-    }
-
-    // Update trail line on map
-    const updateTrail = () => {
-      const src = map.getSource('trail')
-      if (src && trail.length >= 2) {
-        src.setData({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: [...trail] },
-        })
-      }
-    }
-    if (map.isStyleLoaded()) updateTrail()
-    else map.once('load', updateTrail)
-
-    // Smooth pan to new position
     map.easeTo({ center: pos, duration: 800 })
-  }, [latitude, longitude])
+  }, [latitude, longitude, styleReady])
 
   return (
     <div className={`relative rounded-xl overflow-hidden border border-gray-200 ${className}`}>
@@ -157,16 +162,13 @@ function LiveTrackingMiniMap({ latitude, longitude, speed, safeZone = null, init
         <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-sm rounded-lg px-2.5 py-1.5 shadow-sm z-10 flex items-center gap-1.5">
           <div className="w-2 h-2 bg-cyan-500 rounded-full animate-pulse" />
           <span className="text-xs font-bold text-gray-800 font-mono">
-            {speed.toFixed(1)} km/h
+            {formatSpeed(speed)}
           </span>
         </div>
       )}
 
-      {/* Live indicator */}
-      <div className="absolute bottom-3 left-3 bg-white/90 backdrop-blur-sm rounded-lg px-2.5 py-1.5 shadow-sm z-10 flex items-center gap-1.5">
-        <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-        <span className="text-[10px] font-semibold text-gray-600 uppercase tracking-wide">Em direto</span>
-      </div>
+      {/* Estado da ligação — substitui o "Em direto" que era fixo no JSX */}
+      <LiveStatusBadge lastUpdateAt={lastUpdateAt} className="absolute bottom-3 left-3 z-10" />
     </div>
   )
 }

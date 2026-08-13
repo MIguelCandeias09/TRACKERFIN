@@ -6,11 +6,19 @@ const sessionService = {
     return response.data.data.session
   },
 
+  /**
+   * O backend devolve `{ sessions, total, limit, offset }` — o `total` estava a
+   * ser deitado fora aqui. Sem ele, o Statistics rotulava 100 sessões como
+   * "histórico completo" e a paginação não sabia onde acabava a lista.
+   *
+   * @returns {Promise<{ sessions: object[], total: number }>}
+   */
   getAll: async ({ status, limit = 20, offset = 0 } = {}) => {
     const response = await api.get('/sessions', {
       params: { status, limit, offset },
     })
-    return response.data.data.sessions || []
+    const { sessions = [], total = 0 } = response.data.data ?? {}
+    return { sessions, total }
   },
 
   getById: async (id) => {

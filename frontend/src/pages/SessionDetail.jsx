@@ -9,6 +9,7 @@ import {
 import sessionService from '../services/sessionService'
 import SessionRouteMap from '../components/features/Maps/SessionRouteMap'
 import SpeedChart from '../components/features/Charts/SpeedChart'
+import { formatInterval, formatSpeed } from '../utils/formatters'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
 
@@ -36,22 +37,13 @@ function SessionDetail() {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  const formatDuration = (start, end) => {
-    if (!start || !end) return '—'
-    const ms = new Date(end) - new Date(start)
-    const mins = Math.floor(ms / 60000)
-    const hrs = Math.floor(mins / 60)
-    const rem = mins % 60
-    return hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`
-  }
-
   const handleShare = async () => {
     setMenuOpen(false)
     const text = session
       ? `TrackerFin — Sessão de surf ${format(new Date(session.startTime), "dd/MM/yyyy", { locale: pt })}\n` +
-        `Duração: ${formatDuration(session.startTime, session.endTime)}\n` +
+        `Duração: ${formatInterval(session.startTime, session.endTime)}\n` +
         `Distância: ${session.totalDistance ? (session.totalDistance / 1000).toFixed(2) + ' km' : '—'}\n` +
-        `Vel. máx: ${session.maxSpeed ? session.maxSpeed.toFixed(1) + ' km/h' : '—'}`
+        `Vel. máx: ${session.maxSpeed ? formatSpeed(session.maxSpeed) : '—'}`
       : ''
     if (navigator.share) {
       await navigator.share({ title: 'TrackerFin', text }).catch(() => {})
@@ -97,7 +89,7 @@ function SessionDetail() {
   const stats = [
     {
       label: 'Duração',
-      value: formatDuration(session.startTime, session.endTime),
+      value: formatInterval(session.startTime, session.endTime),
       icon: FiClock,
       color: 'text-cyan-500',
       bg: 'bg-cyan-50',
@@ -111,7 +103,7 @@ function SessionDetail() {
     },
     {
       label: 'Vel. Máxima',
-      value: session.maxSpeed ? `${session.maxSpeed.toFixed(1)} km/h` : '—',
+      value: session.maxSpeed ? formatSpeed(session.maxSpeed) : '—',
       icon: FiZap,
       color: 'text-amber-500',
       bg: 'bg-amber-50',
@@ -164,6 +156,9 @@ function SessionDetail() {
               <button
                 onClick={() => setMenuOpen((o) => !o)}
                 disabled={deleting}
+                aria-label="Ações da sessão"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
                 className="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:text-gray-700 hover:border-gray-300 hover:bg-gray-50 transition-all disabled:opacity-50"
               >
                 {deleting
