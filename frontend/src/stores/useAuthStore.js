@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import authService from '../services/authService'
+import { setUnauthorizedHandler } from '../services/api'
 
 const useAuthStore = create((set, get) => ({
   user: null,
@@ -16,8 +17,8 @@ const useAuthStore = create((set, get) => ({
     return data.user
   },
 
-  register: async (name, email, password, phone, role) => {
-    const data = await authService.register(name, email, password, phone, role)
+  register: async (name, email, password, phone) => {
+    const data = await authService.register(name, email, password, phone)
     set({ user: data.user, token: data.token, isLoading: false })
     return data.user
   },
@@ -48,5 +49,12 @@ const useAuthStore = create((set, get) => ({
     return result.user
   },
 }))
+
+// Um 401 em qualquer endpoint que não seja verificação de credenciais limpa a
+// sessão. O `ProtectedRoute` está a observar `token`/`user` e trata do resto,
+// navegando pelo router em vez de recarregar a página.
+setUnauthorizedHandler(() => {
+  useAuthStore.setState({ user: null, token: null, isLoading: false })
+})
 
 export default useAuthStore

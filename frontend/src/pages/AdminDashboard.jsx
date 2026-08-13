@@ -93,24 +93,77 @@ function ActionsDropdown({ user }) {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  const run = (payload) => {
+    updateUser.mutate(payload)
+    setOpen(false)
+  }
+
   const pendingLifeguard = user.role === 'lifeguard' && !user.isApproved
+  // O backend recusa alterar outro administrador (403) e só atribui
+  // 'user'/'lifeguard'. Desativar aqui em vez de deixar clicar e falhar.
+  const isOtherAdmin = user.role === 'admin'
 
   return (
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)}
-        disabled={updateUser.isPending}
-        className="w-7 h-7 flex items-center justify-center rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
+        disabled={updateUser.isPending || isOtherAdmin}
+        aria-label={`Ações para ${user.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={isOtherAdmin ? 'Contas de administrador não são geridas por aqui' : undefined}
+        className="w-7 h-7 flex items-center justify-center rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
       >
         <FiMoreVertical size={14} />
       </button>
 
+      {/* Uma mutação falhada fechava o menu e não dizia nada — o admin ficava
+          convencido de que tinha desativado a conta */}
+      {updateUser.isError && (
+        <div role="alert" className="absolute right-0 top-full mt-1 w-56 z-50 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 shadow-lg">
+          {updateUser.error?.response?.data?.message || 'Não foi possível aplicar a alteração.'}
+          <button onClick={() => updateUser.reset()} className="ml-2 font-semibold underline">
+            Fechar
+          </button>
+        </div>
+      )}
+
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-48 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
+        <div role="menu" className="absolute right-0 top-full mt-1 w-56 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
+          {/* Promoção de papel — desde a Vaga 2 o registo cria sempre 'user' e
+              esta é a única forma de alguém passar a nadador-salvador. O
+              endpoint aceitava-o desde então; faltava o controlo. */}
+          {user.role === 'user' && (
+            <>
+              <button
+                role="menuitem"
+                onClick={() => run({ role: 'lifeguard' })}
+                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-cyan-700 hover:bg-cyan-50 transition-colors"
+              >
+                <FiShield size={13} />
+                Promover a Nadador Salvador
+              </button>
+              <div className="border-t border-gray-100" />
+            </>
+          )}
+          {user.role === 'lifeguard' && (
+            <>
+              <button
+                role="menuitem"
+                onClick={() => run({ role: 'user' })}
+                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-gray-600 hover:bg-gray-50 transition-colors"
+              >
+                <FiUsers size={13} />
+                Despromover a Surfista
+              </button>
+              <div className="border-t border-gray-100" />
+            </>
+          )}
           {pendingLifeguard && (
             <>
               <button
-                onClick={() => { updateUser.mutate({ isApproved: true }); setOpen(false) }}
+                role="menuitem"
+                onClick={() => run({ isApproved: true })}
                 className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-emerald-600 hover:bg-emerald-50 transition-colors"
               >
                 <FiUserCheck size={13} />
@@ -122,7 +175,8 @@ function ActionsDropdown({ user }) {
           {user.role === 'lifeguard' && user.isApproved && (
             <>
               <button
-                onClick={() => { updateUser.mutate({ isApproved: false }); setOpen(false) }}
+                role="menuitem"
+                onClick={() => run({ isApproved: false })}
                 className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-amber-600 hover:bg-amber-50 transition-colors"
               >
                 <FiShield size={13} />
@@ -132,7 +186,8 @@ function ActionsDropdown({ user }) {
             </>
           )}
           <button
-            onClick={() => { updateUser.mutate({ isActive: !user.isActive }); setOpen(false) }}
+            role="menuitem"
+            onClick={() => run({ isActive: !user.isActive })}
             className={`w-full flex items-center gap-2 px-3 py-2.5 text-xs transition-colors ${
               user.isActive
                 ? 'text-red-600 hover:bg-red-50'

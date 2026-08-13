@@ -1,28 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { FiUser, FiMail, FiPhone, FiLock, FiArrowRight, FiArrowLeft } from 'react-icons/fi'
+import { FiUser, FiMail, FiPhone, FiLock, FiArrowRight, FiArrowLeft, FiInfo } from 'react-icons/fi'
 import useAuthStore from '../stores/useAuthStore'
-
-const ROLES = [
-  {
-    value: 'user',
-    label: 'Surfista',
-    description: 'Monitoriza as tuas sessões e segurança no mar.',
-    emoji: '🏄',
-  },
-  {
-    value: 'lifeguard',
-    label: 'Nadador Salvador',
-    description: 'Supervisiona surfistas e recebe alertas em tempo real.',
-    emoji: '🛟',
-  },
-]
 
 function Register() {
   const navigate = useNavigate()
   const { register } = useAuthStore()
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', confirmPassword: '' })
-  const [role, setRole] = useState('user')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -41,7 +25,7 @@ function Register() {
     }
     setLoading(true)
     try {
-      await register(form.name, form.email, form.password, form.phone || undefined, role)
+      await register(form.name, form.email, form.password, form.phone || undefined)
       navigate('/dashboard')
     } catch (err) {
       setError(err.response?.data?.message || 'Erro ao criar conta. Tenta novamente.')
@@ -82,34 +66,18 @@ function Register() {
             </div>
           )}
 
-          {/* Role selector */}
-          <div className="mb-5">
-            <label className="block text-sm font-medium text-gray-700 mb-2">Qual é o teu papel?</label>
-            <div className="grid grid-cols-2 gap-3">
-              {ROLES.map(({ value, label, description, emoji }) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setRole(value)}
-                  className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
-                    role === value
-                      ? 'border-cyan-500 bg-cyan-50 shadow-[0_4px_16px_-6px_rgba(0,180,216,0.4)]'
-                      : 'border-gray-200 hover:border-gray-300 bg-white'
-                  }`}
-                >
-                  <div className="text-xl mb-1">{emoji}</div>
-                  <div className={`text-sm font-semibold ${role === value ? 'text-cyan-700' : 'text-gray-800'}`}>
-                    {label}
-                  </div>
-                  <div className="text-xs text-gray-500 mt-0.5 leading-snug">{description}</div>
-                </button>
-              ))}
-            </div>
-            {role === 'lifeguard' && (
-              <p className="text-xs text-amber-600 mt-2">
-                As contas de Nadador Salvador precisam de aprovação de um administrador antes de aceder aos dados dos surfistas.
-              </p>
-            )}
+          {/* O seletor de papel foi removido: desde que o backend deixou de
+              aceitar `role` no registo, escolher "Nadador Salvador" criava uma
+              conta de surfista na mesma e prometia uma aprovação que nunca
+              chegava. Dizer como é que se chega lá é honesto; oferecer um
+              botão que não faz nada não é. */}
+          <div className="mb-5 flex items-start gap-2.5 px-3.5 py-3 bg-cyan-50/70 border border-cyan-200 rounded-2xl">
+            <FiInfo size={14} className="mt-0.5 flex-shrink-0 text-cyan-600" />
+            <p className="text-xs text-cyan-800 leading-relaxed">
+              A conta é criada como <strong>Surfista</strong>. Se és nadador-salvador,
+              cria a conta e pede a um administrador para a promover — o acesso aos
+              dados dos surfistas depende dessa aprovação.
+            </p>
           </div>
 
           {/* Form */}
