@@ -41,8 +41,10 @@ const useSocketStore = create((set) => ({
     socketService.leaveSession(sessionId)
   },
 
-  setLastTrackingUpdate: (data) => {
-    set({ lastTrackingUpdate: data })
+  // Timestamp (ms) da última posição recebida. Consumido pelo LiveStatusBadge
+  // para deixar de prometer "em direto" quando os dados param de chegar.
+  setLastTrackingUpdate: (timestampMs) => {
+    set({ lastTrackingUpdate: timestampMs })
   },
 }))
 

@@ -8,7 +8,9 @@ import useAuthStore from '../stores/useAuthStore'
 import lifeguardService from '../services/lifeguardService'
 import socketService from '../services/socketService'
 import LifeguardMap from '../components/features/Maps/LifeguardMap'
+import { formatSpeed } from '../utils/formatters'
 import { Card, Badge, PageHeader, ErrorBanner, EmptyState } from '../components/ui'
+import LiveStatusBadge from '../components/common/LiveStatusBadge'
 
 /**
  * Posto de Vigilância — vista operacional do nadador-salvador.
@@ -19,7 +21,7 @@ function LifeguardDashboard() {
   const { user } = useAuthStore()
   const queryClient = useQueryClient()
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['lifeguard-overview'],
     queryFn: lifeguardService.getOverview,
     refetchInterval: 15_000,
@@ -93,7 +95,12 @@ function LifeguardDashboard() {
 
       {/* Mapa de surfistas ativos */}
       <div className="mb-6">
-        <h2 className="text-lg font-bold text-gray-900 mb-3">Mapa em direto</h2>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="text-lg font-bold text-gray-900">Mapa em direto</h2>
+          {/* A frescura desta vista vem do polling (15 s), não do socket —
+              três falhas seguidas são 45 s sem saber quem está na água */}
+          <LiveStatusBadge lastUpdateAt={dataUpdatedAt || null} staleAfterMs={45_000} />
+        </div>
         <LifeguardMap surfers={activeSessions} className="h-80" />
       </div>
 
@@ -132,7 +139,7 @@ function LifeguardDashboard() {
                           </p>
                           <p className="text-xs text-gray-400">
                             {formatDistanceToNow(new Date(s.lastPosition.recordedAt), { addSuffix: true, locale: pt })}
-                            {s.lastPosition.speed != null ? ` · ${s.lastPosition.speed.toFixed(1)} km/h` : ''}
+                            {s.lastPosition.speed != null ? ` · ${formatSpeed(s.lastPosition.speed)}` : ''}
                           </p>
                         </>
                       ) : (

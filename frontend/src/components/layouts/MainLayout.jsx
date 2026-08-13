@@ -11,7 +11,7 @@ import socketService from '../../services/socketService'
 
 function MainLayout() {
   const { user } = useAuthStore()
-  const { connect, disconnect, joinSession, leaveSession } = useSocketStore()
+  const { connect, disconnect, joinSession, leaveSession, setLastTrackingUpdate } = useSocketStore()
   const { addAlert } = useAlertStore()
   const { activeSession, setLivePosition } = useSessionStore()
 
@@ -29,6 +29,9 @@ function MainLayout() {
           speed: data.speed,
           time: data.recordedAt,
         })
+        // Marca de água da última posição recebida — é isto que permite à UI
+        // distinguir "em direto" de "congelado há dois minutos"
+        setLastTrackingUpdate(Date.now())
       }
     })
 
