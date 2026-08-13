@@ -11,7 +11,9 @@ import {
   ZONE_FILL_OPACITY,
   ZONE_BORDER_COLOR,
   ZONE_BORDER_WIDTH,
+  MAP_FONT,
 } from '../../../config/mapConfig'
+import { buildPopupContent } from './popupContent'
 const TEMPLATE_FILL_COLOR = '#f59e0b'
 const TEMPLATE_FILL_OPACITY = 0.12
 const TEMPLATE_BORDER_COLOR = '#d97706'
@@ -107,7 +109,7 @@ function ZoneMapEditor({
         layout: {
           'text-field': ['get', 'name'],
           'text-size': 12,
-          'text-font': ['Open Sans Regular'],
+          'text-font': MAP_FONT,
           'text-anchor': 'center',
           'text-allow-overlap': false,
         },
@@ -143,7 +145,7 @@ function ZoneMapEditor({
         layout: {
           'text-field': ['get', 'name'],
           'text-size': 11,
-          'text-font': ['Open Sans Regular'],
+          'text-font': MAP_FONT,
           'text-anchor': 'center',
           'text-allow-overlap': false,
         },
@@ -167,9 +169,10 @@ function ZoneMapEditor({
       map.on('click', 'templates-fill', (e) => {
         if (e.features?.[0]) {
           const props = e.features[0].properties
+          // Nome e descrição podem vir de zonas criadas por utilizadores
           new maplibregl.Popup({ closeButton: true, maxWidth: '240px' })
             .setLngLat(e.lngLat)
-            .setHTML(`<div style="font-family:sans-serif"><strong style="font-size:13px">${props.name}</strong><p style="font-size:11px;color:#666;margin:4px 0 0">${props.description}</p></div>`)
+            .setDOMContent(buildPopupContent({ title: props.name, lines: [props.description] }))
             .addTo(map)
         }
       })

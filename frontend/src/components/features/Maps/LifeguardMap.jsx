@@ -2,6 +2,8 @@ import { useRef, useEffect } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { TILE_STYLE, COSTA_CAPARICA_CENTER, DEFAULT_ZOOM } from '../../../config/mapConfig'
+import { formatSpeed } from '../../../utils/formatters'
+import { buildPopupContent } from './popupContent'
 
 /**
  * Mapa operacional para o nadador-salvador: mostra todos os surfistas com sessão
@@ -61,16 +63,17 @@ function LifeguardMap({ surfers = [], className = '' }) {
           </div>
           <style>@keyframes lgPulse{0%{transform:scale(1);opacity:1}100%{transform:scale(2.4);opacity:0}}</style>
         `
-        const popupHtml = `
-          <div style="font-family:sans-serif;min-width:140px;">
-            <strong style="font-size:12px;color:#0c4a6e;">${s.user?.name || 'Surfista'}</strong>
-            <p style="font-size:11px;color:#555;margin:3px 0 0;">${s.safeZone?.name || 'Sem zona'}${speed != null ? ` · ${speed.toFixed(1)} km/h` : ''}</p>
-            ${s.user?.phone ? `<p style="font-size:11px;color:#888;margin:2px 0 0;">${s.user.phone}</p>` : ''}
-          </div>
-        `
+        // Nomes e telefones vêm do registo, texto livre — nunca por innerHTML
+        const popupContent = buildPopupContent({
+          title: s.user?.name || 'Surfista',
+          lines: [
+            `${s.safeZone?.name || 'Sem zona'}${speed != null ? ` · ${formatSpeed(speed)}` : ''}`,
+            s.user?.phone,
+          ],
+        })
         const marker = new maplibregl.Marker({ element: el })
           .setLngLat([longitude, latitude])
-          .setPopup(new maplibregl.Popup({ offset: 14, maxWidth: '220px' }).setHTML(popupHtml))
+          .setPopup(new maplibregl.Popup({ offset: 14, maxWidth: '220px' }).setDOMContent(popupContent))
           .addTo(map)
         markersRef.current.push(marker)
         bounds.extend([longitude, latitude])
