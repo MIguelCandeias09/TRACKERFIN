@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 /**
  * Loading Spinner Component
@@ -11,61 +11,73 @@ export function LoadingSpinner({ size = 'md' }) {
   }[size]
 
   return (
-    <div className={`${sizeClass} border-4 border-neutral-200 border-t-accent-500 rounded-full animate-spin`}></div>
+    <div
+      role="status"
+      aria-label="A carregar"
+      className={`${sizeClass} border-4 border-neutral-200 border-t-accent-500 rounded-full animate-spin`}
+    />
   )
 }
 
-/**
- * Alert Component
- */
-export function Alert({ type = 'info', title, children }) {
-  const bgColor = {
-    info: 'bg-blue-50 border-blue-200',
-    success: 'bg-green-50 border-green-200',
-    warning: 'bg-yellow-50 border-yellow-200',
-    error: 'bg-red-50 border-red-200',
-  }[type]
-
-  const textColor = {
-    info: 'text-blue-800',
-    success: 'text-green-800',
-    warning: 'text-yellow-800',
-    error: 'text-red-800',
-  }[type]
-
-  return (
-    <div className={`${bgColor} border rounded-lg p-4 ${textColor}`}>
-      {title && <h3 className="font-semibold mb-2">{title}</h3>}
-      {children}
-    </div>
-  )
-}
+// Elementos que podem receber foco dentro do modal
+const FOCUSABLE =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
- * Badge Component
- */
-export function Badge({ type = 'primary', children }) {
-  const bgColor = {
-    primary: 'bg-accent-100 text-accent-700',
-    success: 'bg-green-100 text-green-700',
-    warning: 'bg-yellow-100 text-yellow-700',
-    error: 'bg-red-100 text-red-700',
-  }[type]
-
-  return <span className={`${bgColor} px-3 py-1 rounded-full text-sm font-semibold`}>{children}</span>
-}
-
-/**
- * Modal Component — with backdrop blur, scale-in animation, and Escape key
+ * Modal Component — backdrop blur, animação de entrada, tecla Escape,
+ * *focus trap* e devolução de foco.
+ *
+ * Sem o trap, o Tab saía do modal para os controlos da página por baixo, que
+ * continuam a existir na árvore: quem navega por teclado ficava a passear por
+ * um formulário que não consegue ver, sem forma óbvia de voltar. E ao fechar,
+ * o foco caía no `<body>` em vez de regressar ao botão que abriu o modal.
  */
 export function Modal({ isOpen, onClose, title, children }) {
+  const panelRef = useRef(null)
+  const previouslyFocusedRef = useRef(null)
+
   useEffect(() => {
     if (!isOpen) return
-    const handleEscape = (e) => {
-      if (e.key === 'Escape') onClose()
+
+    // Guardar quem tinha o foco para lho devolver ao fechar
+    previouslyFocusedRef.current = document.activeElement
+
+    // Focar o primeiro controlo do modal (ou o próprio painel)
+    const panel = panelRef.current
+    const first = panel?.querySelector(FOCUSABLE)
+    ;(first ?? panel)?.focus()
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (e.key !== 'Tab' || !panel) return
+
+      const items = Array.from(panel.querySelectorAll(FOCUSABLE))
+      if (items.length === 0) {
+        e.preventDefault()
+        return
+      }
+
+      const first = items[0]
+      const last = items[items.length - 1]
+
+      // Fechar o ciclo nas duas pontas
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
     }
-    document.addEventListener('keydown', handleEscape)
-    return () => document.removeEventListener('keydown', handleEscape)
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      previouslyFocusedRef.current?.focus?.()
+    }
   }, [isOpen, onClose])
 
   if (!isOpen) return null
@@ -75,14 +87,22 @@ export function Modal({ isOpen, onClose, title, children }) {
       className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 animate-modal-backdrop"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
-      <div className="bg-white rounded-xl shadow-2xl max-w-md w-full mx-4 animate-modal-content">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        className="bg-white rounded-xl shadow-2xl max-w-md w-full mx-4 animate-modal-content outline-none"
+      >
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-lg font-bold text-gray-900">{title}</h2>
           <button
             onClick={onClose}
+            aria-label="Fechar"
             className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors text-xl leading-none"
           >
-            &times;
+            <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div className="p-6">{children}</div>

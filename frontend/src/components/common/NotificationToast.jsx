@@ -30,16 +30,26 @@ function NotificationToast() {
     setVisible((prev) => prev.filter((t) => t.id !== id))
   }
 
-  if (visible.length === 0) return null
-
   return (
-    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm">
+    // O contentor está sempre montado, mesmo vazio: uma live region só é
+    // anunciada se já existir no DOM quando o conteúdo lá entra. Montá-la ao
+    // mesmo tempo que o primeiro alerta faz com que esse alerta — que é
+    // justamente o que interessa — passe em silêncio.
+    //
+    // `assertive` e não `polite`: uma entrada em zona de perigo interrompe o
+    // que o leitor de ecrã estiver a dizer. É esse o objetivo.
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-relevant="additions"
+      className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm pointer-events-none"
+    >
       {visible.map((toast) => (
         <div
           key={toast.id}
-          className="bg-white border border-gray-200 rounded-xl shadow-lg p-4 flex items-start gap-3 animate-slide-in"
+          className="bg-white border border-gray-200 rounded-xl shadow-lg p-4 flex items-start gap-3 animate-slide-in pointer-events-auto"
         >
-          <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+          <div aria-hidden="true" className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
             toast.type === 'zone_enter' ? 'bg-red-50' : 'bg-amber-50'
           }`}>
             {toast.type === 'zone_enter' ? (
@@ -56,6 +66,7 @@ function NotificationToast() {
           </div>
           <button
             onClick={() => dismiss(toast.id)}
+            aria-label="Dispensar notificação"
             className="text-gray-400 hover:text-gray-600 flex-shrink-0"
           >
             <FiX size={14} />

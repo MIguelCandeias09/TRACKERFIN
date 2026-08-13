@@ -46,6 +46,7 @@ function Header() {
       <div className="flex items-center gap-3">
         <button
           onClick={toggleSidebar}
+          aria-label="Abrir menu de navegação"
           className="lg:hidden p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
         >
           <FiMenu size={22} />
@@ -63,11 +64,21 @@ function Header() {
         <div className="relative" ref={notifRef}>
           <button
             onClick={() => setNotifOpen((o) => !o)}
+            aria-label={
+              unreadCount > 0
+                ? `Notificações (${unreadCount} por ler)`
+                : 'Notificações'
+            }
+            aria-haspopup="true"
+            aria-expanded={notifOpen}
             className="relative p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
           >
             <FiBell size={20} />
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center"
+              >
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
