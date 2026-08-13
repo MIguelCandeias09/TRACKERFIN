@@ -31,8 +31,6 @@ export default defineConfig({
       'date-fns/locale',
       'react-icons/fi',
       'maplibre-gl',
-      'react-map-gl',
-      'react-map-gl/maplibre',
     ],
   },
 })

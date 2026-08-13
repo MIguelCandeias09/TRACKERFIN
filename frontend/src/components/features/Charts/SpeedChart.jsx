@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useCallback } from 'react'
 import { format } from 'date-fns'
 import { pt } from 'date-fns/locale'
+import { formatSpeed } from '../../../utils/formatters'
 
 const CHART_PADDING = { top: 20, right: 16, bottom: 32, left: 48 }
 const MAX_POINTS = 120
@@ -221,7 +222,7 @@ function SpeedChart({ trackingPoints = [], className = '' }) {
             transform: 'translate(-50%, -130%)',
           }}
         >
-          <span className="font-bold font-mono">{hoverPoint.speed.toFixed(1)} km/h</span>
+          <span className="font-bold font-mono">{formatSpeed(hoverPoint.speed)}</span>
           <span className="text-gray-400 ml-1.5">
             {format(new Date(hoverPoint.time), 'HH:mm:ss', { locale: pt })}
           </span>

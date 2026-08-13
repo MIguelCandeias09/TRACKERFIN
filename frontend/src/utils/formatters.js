@@ -1,53 +1,65 @@
-// Utility Functions for formatting and validation
+/**
+ * Fonte única de formatação de valores apresentados ao utilizador.
+ *
+ * Antes desta vaga havia quatro `formatDuration` diferentes, com três
+ * contratos incompatíveis — `(start, end)` no Sessions e no SessionDetail,
+ * milissegundos no Statistics e segundos aqui — e três formatos de saída.
+ * Um erro de unidade num destes sobrevive a qualquer verificação visual,
+ * porque `1h 30m` está certo em todos eles.
+ *
+ * A unidade canónica é o **milissegundo**, que é o que a aritmética de datas
+ * do JavaScript produz naturalmente (`new Date(b) - new Date(a)`). Quem tem
+ * duas datas usa `formatInterval`, que faz a subtração num só sítio.
+ */
 
-export const formatDistance = (meters) => {
-  if (meters < 1000) return `${meters.toFixed(0)} m`
-  return `${(meters / 1000).toFixed(2)} km`
+const MINUTE_MS = 60_000
+const HOUR_MS = 3_600_000
+
+/**
+ * Formata uma duração em milissegundos.
+ *
+ * Abaixo do minuto mostra segundos em vez de "0m": numa sessão de surf uma
+ * duração destas é um engano ou uma sessão abortada, e saber que foram 40s
+ * diz mais do que zero.
+ *
+ * @param {number} ms duração em milissegundos
+ * @returns {string} ex.: "2h 14m", "47m", "40s", ou "—" se não for calculável
+ */
+export function formatDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '—'
+
+  if (ms < MINUTE_MS) return `${Math.floor(ms / 1000)}s`
+  if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)}m`
+
+  const hours = Math.floor(ms / HOUR_MS)
+  const minutes = Math.floor((ms % HOUR_MS) / MINUTE_MS)
+  return `${hours}h ${minutes}m`
 }
 
-export const formatDuration = (seconds) => {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const secs = seconds % 60
+/**
+ * Formata a duração entre dois instantes. Devolve "—" se faltar qualquer um
+ * deles (sessão ainda a decorrer) ou se alguma das datas for inválida.
+ *
+ * @param {string|number|Date} start
+ * @param {string|number|Date} end
+ */
+export function formatInterval(start, end) {
+  if (!start || !end) return '—'
 
-  if (hours > 0) return `${hours}h ${minutes}m`
-  if (minutes > 0) return `${minutes}m ${secs}s`
-  return `${secs}s`
+  const startMs = new Date(start).getTime()
+  const endMs = new Date(end).getTime()
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return '—'
+
+  return formatDuration(endMs - startMs)
 }
 
-export const formatSpeed = (kmh) => {
+/**
+ * Velocidade em km/h com uma casa decimal — a precisão que todos os sítios da
+ * app já usavam à mão.
+ *
+ * @param {number} kmh
+ */
+export function formatSpeed(kmh) {
+  if (!Number.isFinite(kmh)) return '—'
   return `${kmh.toFixed(1)} km/h`
-}
-
-export const formatDate = (date) => {
-  return new Intl.DateTimeFormat('pt-PT', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(date))
-}
-
-export const validateEmail = (email) => {
-  const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-  return regex.test(email)
-}
-
-export const validatePassword = (password) => {
-  return password && password.length >= 6
-}
-
-export const calculateDistance = (lat1, lon1, lat2, lon2) => {
-  const R = 6371 // Earth radius in kilometers
-  const dLat = ((lat2 - lat1) * Math.PI) / 180
-  const dLon = ((lon2 - lon1) * Math.PI) / 180
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2)
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-  return (R * c * 1000).toFixed(0) // Return in meters
 }
