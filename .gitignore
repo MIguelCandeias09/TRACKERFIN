@@ -45,6 +45,18 @@ backups/
 # (modo 160000), o que enchia o `git status` de submódulos-fantasma.
 .claude/worktrees/
 
+# Configuração local do Claude Code. O launch.json esteve versionado com
+# caminhos absolutos desta máquina e nomes de projetos de clientes que nada têm
+# a ver com o TrackerFin; o settings.local.json é, pelo sufixo, ficheiro de
+# máquina. Ver DIVIDA_TECNICA.md — isto impede daqui para a frente, não apaga o
+# que já está no histórico público.
+.claude/launch.json
+.claude/settings.local.json
+
+# Documento pessoal sem relação com o projeto, despistado do controlo de versões
+# na arrumação. Continua em disco.
+Guiao_Debate_IA_Militar_SIM.docx
+
 # Misc
 .cache/
 .parcel-cache/

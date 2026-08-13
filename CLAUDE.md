@@ -1,1 +1,0 @@
-@.claude/skills/frontend_design_skill.md
