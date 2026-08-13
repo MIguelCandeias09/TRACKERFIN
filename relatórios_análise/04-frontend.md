@@ -1,5 +1,23 @@
 # FASE 4 — Auditoria do Frontend · TrackerFin
 
+> ## ⚠️ AVISO — este relatório correu contra uma árvore desatualizada
+>
+> Verificado durante a Vaga 4: a análise descreve o commit **`85be021`**, não o
+> tip do branch. O estado real do frontend era `bb46351`, que já tinha corrigido
+> vários dos achados. Os números de linha citados (ex.: `Dashboard.jsx:193`,
+> `:196`) batem certo em `85be021` e em mais lado nenhum — há quatro worktrees
+> paradas nesse commit, e a análise foi aberta numa delas.
+>
+> **Já não se aplicavam quando a Vaga 4 começou:** M1 (Rules of Hooks),
+> F5 (code splitting), metade do M2 (o interceptor já excluía `/auth/`) e quase
+> todo o F6 (as ações de admin já estavam ligadas ao backend).
+>
+> É a terceira auditoria deste projeto com o mesmo defeito de método (ver
+> `docs/decisoes.md`, Vagas 2, 3 e 4). O relatório fica em vez de ser apagado:
+> o erro de método vale mais registado do que escondido, e **uma auditoria deve
+> declarar o commit contra o qual correu**. O resto dos achados foi verificado
+> um a um contra o código real antes de ser corrigido.
+
 > Data: 2026-08-11
 > Âmbito: camada de apresentação (`frontend/`). Análise estática do repositório — sem execução, sem alterações de código.
 > Metodologia: mapeamento completo da stack e do fluxo de dados → análise de arquitetura, gestão de estado, visualização geoespacial, desempenho, comunicação com a API, acessibilidade/responsividade e qualidade geral.

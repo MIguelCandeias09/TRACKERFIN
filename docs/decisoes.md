@@ -353,7 +353,7 @@ O teste não verifica a ordem lendo o código — verifica-a pelo efeito. No
 instante de cada `emit`, conta os pontos a partir de **outra ligação do pool**;
 se o `emit` corresse dentro da transação, essa contagem daria zero.
 
-### Porque o `endSession` não levou transação nenhuma
+### Porque o `endSession` não levou transação nenhuma (Vaga 3)
 
 O `endSession` gravava métricas num `update` e meteorologia noutro, com duas
 chamadas HTTP ao IPMA pelo meio. A correção óbvia — envolver os dois numa
@@ -371,3 +371,167 @@ prendia a resposta HTTP para sempre (o teste esgota os 20 s contra o código
 antigo) — mas com a ordem nova passaria também a impedir a sessão de fechar,
 deixando a quilha presa sem poder abrir outra. É um acrescento para lá da letra
 do enunciado da vaga, feito por ser condição para a reordenação ser segura.
+
+---
+
+## Vaga 4 — frontend
+
+### A auditoria correu contra a árvore errada. Outra vez.
+
+O relatório `relatórios_análise/04-frontend.md` descreve o commit `85be021`,
+não o tip do branch. O estado real do frontend é `bb46351`, que já tinha
+corrigido quatro dos achados. A prova é directa: os números de linha do
+relatório (`Dashboard.jsx:193` para o `useAuthStore`, `:196` para o *early
+return* do admin) batem certo em `85be021` e em mais lado nenhum.
+
+É a **terceira** vez. A Vaga 2 registou o mesmo sobre a auditoria de segurança
+(cinco achados que não existiam), a Vaga 3 sobre a de base de dados (três que
+já estavam feitos, visíveis só com `\di` e `EXPLAIN`). O padrão já não é
+coincidência, e a causa está à vista no `git worktree list`: há quatro
+worktrees paradas em `85be021`. Uma análise aberta na pasta errada parece
+perfeitamente saudável — os ficheiros existem, o código lê-se, os números de
+linha até são plausíveis.
+
+**A regra que fica: uma auditoria declara o commit contra o qual correu, e
+verifica-o com `git rev-parse HEAD` antes de escrever a primeira linha.** Não é
+burocracia; é a única forma de distinguir "isto está partido" de "isto esteve
+partido".
+
+Concretamente nesta vaga, já não se aplicavam: o M1 (Rules of Hooks — o
+`Dashboard` já separa `UserDashboard`), o F5 (code splitting — o `App.jsx` já
+usa `React.lazy`), metade do M2 (o interceptor já excluía `/auth/`) e quase
+todo o F6 (as ações de admin já estavam ligadas ao backend).
+
+### Glyphs: a correção óbvia estava incompleta
+
+O estilo do mapa não tinha `glyphs`, portanto as layers `symbol` com
+`text-field` nunca desenhavam nada — os nomes das zonas nunca renderizaram
+desde o início do projeto. A correção óbvia é uma linha: acrescentar o URL.
+
+Só que o `text-font` pedia `Open Sans Regular`, e esse fontstack **não existe**
+no servidor de glyphs (404; o `Noto Sans Regular` responde 200). Acrescentar o
+`glyphs` sem tocar no `text-font` deixava exactamente a mesma falha silenciosa
+de pé, agora com a aparência de estar resolvida — que é pior, porque ninguém
+volta a olhar.
+
+Isto não se descobre a ler código. Descobriu-se a pedir os dois ficheiros ao
+servidor e a olhar para os códigos de resposta. **Uma dependência externa que
+se assume existente é uma dependência não verificada.**
+
+O `demotiles` é, como os tiles da OSM, um serviço de demonstração. Os dois
+ficam lado a lado no `mapConfig.js` de propósito: saem juntos quando houver
+fornecedor de produção.
+
+### Decimar o trilho em vez de o truncar
+
+O trilho em direto crescia sem limite. Alguém já lhe tinha posto um teto com
+`slice(-1000)`, e isso trocou um problema por outro pior: a `slice` **trunca**,
+portanto passados ~17 minutos a 1 Hz o início da sessão desaparecia do mapa. A
+memória ficava controlada e o dado ia-se embora em silêncio.
+
+Passou a **decimar**: ao bater no teto, larga-se um ponto em cada dois,
+preservando as duas pontas. O trilho mantém a extensão completa da sessão e
+perde resolução (1 s → 2 s → 4 s → …). Uma sessão de duas horas estabiliza em
+~8 s entre pontos, invisível num trilho de surf; e o custo amortizado por ponto
+cai para O(1), porque a halving só acontece de N/2 em N/2 pontos.
+
+Numa aplicação cujo propósito é saber por onde uma pessoa andou na água,
+resolução a menos é aceitável e trajeto a menos não é.
+
+Ao mesmo tempo caiu a segunda fonte de verdade: o `LiveTrackingMiniMap` mantinha
+um `trailRef` próprio **sem teto nenhum** enquanto a store cortava aos 1 000.
+Duas listas do mesmo trilho, com regras diferentes, e uma cópia completa do
+array a cada posição nova. Agora o mapa desenha o array da store sem o copiar.
+
+### O interceptor 401 regista um handler em vez de importar a store
+
+Trocar o `window.location.href` por navegação do router parece pedir que o
+`api.js` importe o `useAuthStore` — e isso fecha um ciclo (`useAuthStore` →
+`authService` → `api`). Em vez disso o `api.js` expõe
+`setUnauthorizedHandler()` e a store regista-se a si própria.
+
+O ganho não é só evitar o ciclo: a camada HTTP deixa de precisar de saber que
+existe React, um router, ou sequer uma sessão. Sabe que houve um 401 e avisa
+quem se inscreveu.
+
+A exceção passou a ser explícita — `/auth/login` e `/auth/register`, os dois
+sítios onde um 401 significa "estas credenciais não servem" e não "a tua sessão
+expirou". Antes era `startsWith('/auth/')`, que também apanhava o `/auth/me`;
+funcionava por acaso, porque o `loadUser` tem o seu próprio `catch`.
+
+### Popups por nós DOM, e o sink que a auditoria não viu
+
+Os popups do mapa eram montados com `setHTML` e interpolação de strings. A
+auditoria listou dois sítios; há três. O que faltava é o pior: o
+`LifeguardMap` injeta `user.name` e `user.phone` no popup de cada surfista, e o
+`name` vem do formulário de registo sem sanitização nenhuma. Um nome com uma
+tag `img` e um `onerror` executava no browser de quem está a vigiar a praia.
+
+Os três passaram a construir nós DOM com `textContent`. Os `innerHTML` que
+sobraram no código são todos constantes literais (ícones SVG, o ponto
+pulsante) — a regra é essa: nunca `innerHTML` com dados que não sejam
+constantes do próprio ficheiro.
+
+### Rótulos honestos, com um número que já lá estava
+
+O `Statistics` buscava 100 sessões e chamava aos agregados "Distância Total" e
+"histórico completo". A correção certa é um endpoint de agregação no backend,
+que não existe e estava fora do âmbito.
+
+Só que o backend **já devolve `total`** no `getMySessions`, e o
+`sessionService.getAll` deitava-o fora ao devolver apenas o array. Com ele, o
+rótulo passa a ser preciso em vez de vago: "últimas 100 de 247 sessões" quando
+há truncatura, "histórico completo" quando não há. Não é uma desculpa, é o
+número real.
+
+O mesmo `total` resolveu de graça a paginação das `Sessions` (o "Seguinte"
+abria uma página vazia quando a última tinha exactamente `PAGE_SIZE` itens) e
+destapou o mesmo problema no `Dashboard`, que rotulava como "Distância Total"
+uma soma de **cinco** sessões.
+
+### Porque não há handler global de erro no `QueryClient`
+
+Era a sugestão do relatório, para não repetir tratamento de erro em cada
+página. Não se fez, e a razão é o que o utilizador precisa de fazer a seguir.
+
+Um handler global só pode produzir um *toast*: uma notificação que aparece,
+não sabe em que página está, e desaparece. Mas o que falta a quem vê "sem
+sessões" durante um *outage* não é ser notificado — é **poder tentar outra
+vez**, no sítio onde o dado devia estar. Isso é um `refetch()` daquela query,
+que só a página conhece.
+
+O `ErrorBanner` já existia. O que faltava era usá-lo nas cinco páginas que não
+o usavam. Um toast global por cima de um banner que já diz a mesma coisa é
+ruído, não cobertura.
+
+### Vitest sem Testing Library
+
+O frontend não tinha runner. Montou-se o Vitest e cobriu-se **só lógica pura**:
+`formatters`, decimação do trilho, e o cálculo de estado da ligação. Sem RTL,
+sem jsdom.
+
+O critério foi: um teste vale a pena onde o erro **sobrevive a uma verificação
+visual**. Havia quatro `formatDuration` com três contratos diferentes (ms,
+segundos, par de datas) e todos produziam strings plausíveis — `1h 30m` está
+certo em qualquer um deles. Consolidá-los sem teste era trocar quatro bugs
+possíveis por um garantido. Já "o botão abre o modal" vê-se em dois segundos no
+browser, e testá-lo exigiria mocks de React Query e de MapLibre — uma vaga
+própria.
+
+O primeiro teste a falhar não apanhou um bug no código, apanhou um na
+expectativa escrita no teste: `(12.35).toFixed(1)` dá `'12.3'`, porque 12.35 é
+guardado como 12.3499999… O teste ficou, a documentar o *quirk*.
+
+### O selector de papel saiu do registo em vez de ser desativado
+
+Desde a Vaga 2 o backend ignora o `role` no registo. O formulário continuava a
+oferecer "Nadador Salvador" e a prometer aprovação de um administrador — quem
+escolhesse ficava com conta de surfista e à espera de uma aprovação que nunca
+chegava.
+
+Podia ter-se desativado a opção com um "brevemente". Escolheu-se **remover**:
+não é uma funcionalidade por acabar, é um caminho que deixou de existir. Ficou
+uma nota a dizer como é que se chega a nadador-salvador — criar a conta e pedir
+a um admin — que é a verdade e é acionável. E o controlo que faltava do outro
+lado (a promoção no painel de admin) foi feito na mesma vaga, para as duas
+metades da história ficarem coerentes.

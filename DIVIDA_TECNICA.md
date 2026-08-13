@@ -4,7 +4,7 @@ Coisas identificadas e **deliberadamente não corrigidas**, com a razão. Não �
 lista de tudo o que falta ao projeto — é a lista do que foi visto de perto,
 avaliado, e adiado por uma razão concreta.
 
-Última atualização: Vaga 3 de remediação (2026-08-12).
+Última atualização: Vaga 4 de remediação (2026-08-12).
 
 ---
 
@@ -47,16 +47,15 @@ estiver definido.**
 
 ## Consequências assumidas de decisões da Vaga 2
 
-### Registo já não cria pedidos de nadador-salvador pendentes
-O registo deixa de criar um pedido de nadador-salvador pendente, portanto o
-admin perde a fila de aprovações e a promoção passa a ser feita fora de banda.
+### ~~Registo já não cria pedidos de nadador-salvador pendentes~~ — resolvido na Vaga 4
+O registo deixou de criar um pedido de nadador-salvador pendente, portanto o
+admin perdeu a fila de aprovações e a promoção passou a ser feita fora de banda.
 
-**Correção pendente no frontend:** remover a opção "nadador-salvador" do
-`frontend/src/pages/Register.jsx`, que hoje promete algo que já não acontece.
-
-A promoção existe e funciona — `PUT /api/admin/users/:id` com
-`{ "role": "lifeguard" }`, restrita a admins autenticados — mas não tem controlo
-no painel de admin, portanto hoje só é acessível por chamada direta à API.
+**As duas pontas foram fechadas na Vaga 4:** o selector de papel saiu do
+`Register.jsx` (com uma nota a explicar como se chega a nadador-salvador), e o
+painel de admin ganhou os controlos de promoção/despromoção que faltavam. O
+`PUT /api/admin/users/:id` com `{ "role": "lifeguard" }` já existia desde a
+Vaga 2 — só não tinha interface.
 
 ---
 
@@ -147,3 +146,92 @@ Achados reais, atribuídos a vagas seguintes ou ainda sem dono:
   invisível.
 - **Documentação divergente**: `docs/API.md` e `docs/ARCHITECTURE.md` descrevem
   outra aplicação (MongoDB, endpoints inexistentes).
+
+---
+
+## Achados registados e não corrigidos (Vaga 4 — frontend)
+
+### Fornecedores de mapa são serviços de demonstração
+Os tiles vêm de `tile.openstreetmap.org` e, desde esta vaga, as glyphs vêm de
+`demotiles.maplibre.org` (`frontend/src/config/mapConfig.js`). **Nenhum dos dois
+é para produção**: a *Tile Usage Policy* da OSM proíbe uso pesado, e o
+`demotiles` é assumidamente uma demo do MapLibre.
+
+Ficam os dois declarados lado a lado no mesmo ficheiro, em constantes próprias
+(`GLYPHS_URL`, `MAP_FONT`), precisamente para saírem juntos. Trocar de
+fornecedor implica **verificar que o novo servidor serve o fontstack pedido** —
+foi o que faltou fazer da primeira vez e o que deixou os rótulos das zonas
+invisíveis durante todo o projeto (o `Open Sans Regular` que o código pedia dá
+404 no `demotiles`; o `Noto Sans Regular` dá 200).
+
+**Alvo:** MapTiler / Stadia / Protomaps self-hosted, com glyphs do mesmo
+fornecedor.
+
+### Não há endpoint de estatísticas agregadas
+O `Statistics` continua a trazer 100 sessões e a agregá-las no cliente. A Vaga 4
+tornou os rótulos honestos — "últimas 100 de 247 sessões" quando há truncatura,
+usando o `total` que o backend já devolvia — mas **os números continuam a ser
+sobre uma amostra**, não sobre o histórico.
+
+**Alvo:** `GET /api/sessions/stats` a devolver os agregados calculados em SQL.
+É trabalho de backend e ficou fora do âmbito desta vaga.
+
+**Porque não se paginou no cliente entretanto:** acumular N páginas no load de
+uma página que já agrega tudo no cliente torna a arquitetura errada mais cara
+sem a tornar certa. Um rótulo honesto custa uma linha; o endpoint custa o que
+custa e resolve de vez.
+
+### Dois erros de lint pré-existentes no frontend
+`npm run lint` sai com 2 erros e 3 avisos, **nenhum introduzido pela Vaga 4**:
+
+- `src/hooks/useCountUp.js:14` e `src/components/common/NotificationToast.jsx:16`
+  — `react-hooks/set-state-in-effect`. Ambos chamam `setState` no corpo de um
+  efeito. Nos dois casos é sincronização com uma fonte externa (uma animação por
+  `requestAnimationFrame`, uma fila de alertas vinda do socket), portanto o
+  padrão não é gratuito — mas a regra do `eslint-plugin-react-hooks` v7 é nova e
+  estes ficheiros são anteriores a ela.
+- Três avisos de `exhaustive-deps` (`ZoneMapEditor`, `MainLayout` ×2), todos em
+  efeitos deliberadamente presos a uma identidade (`activeSession?.id`,
+  `user?.id`) para não reconstruírem sockets e mapas a cada render.
+
+Não foram tocados por estarem fora do âmbito e por nenhum ser um defeito
+observável. Ficam registados porque **o lint não passa**, e um lint que não passa
+deixa de ser sinal ao fim de duas semanas.
+
+### O `node_modules` da imagem Docker do frontend está desatualizado
+O `trackerfin_frontend` corre com um `node_modules` de um build anterior ao
+`eslint-plugin-react` ter entrado no `package.json`, portanto
+`docker exec trackerfin_frontend npm run lint` falha com "couldn't find the
+plugin". O mesmo se aplica ao `vitest` acrescentado nesta vaga.
+
+**Resolve-se com `docker compose build frontend`** (o compose monta
+`./frontend:/app` mas o `node_modules` é um volume anónimo da imagem). Fica
+registado porque é uma armadilha silenciosa: o código no contentor está sempre
+actualizado, as dependências não.
+
+### O `MapContainer` legado foi apagado
+`MapContainer.jsx` usava `mapbox://styles/...` e um token Mapbox falso
+hardcoded, incompatíveis com o alias MapLibre, e não era importado por ninguém.
+Foi removido com o resto do código morto (`StatsCard`, `Skeleton`,
+`hooks/useAuth`, e os `Alert`/`Badge` duplicados do `SharedComponents`).
+
+As dependências `react-hook-form` e `react-map-gl` saíram do `package.json` e do
+`optimizeDeps` do `vite.config.js` ao mesmo tempo — **tirar de um sem tirar do
+outro parte o `npm run dev`**, porque o Vite tenta pré-empacotar um pacote que
+já não está instalado.
+
+### Coisas vistas e deixadas como estavam
+
+- **`getSession` continua a devolver todos os `trackingPoints`** sem paginação
+  (§ M3 da auditoria de base de dados, já registado na Vaga 3). O
+  `SessionRouteMap` desenha-os todos numa `LineString`, o que uma sessão longa
+  aguenta; o problema é a resposta HTTP, não o mapa.
+- **O `SpeedChart` faz downsampling por média de buckets** para 120 pontos.
+  Está certo e ficou como estava — é uma das poucas coisas que o relatório
+  elogiou com razão.
+- **Contraste de `text-gray-400` sobre branco** (usado em muitas legendas) está
+  provavelmente abaixo de 4.5:1. Não foi medido nesta vaga; a acessibilidade
+  tratada foi a funcional (rótulos, focus trap, live regions), não a cromática.
+- **As abas "Infraestrutura" e "Alertas" do painel admin** continuam
+  placeholders "Em desenvolvimento". Ficaram: estão honestamente rotuladas, que
+  era o problema real das ações que só faziam `console.log`.
