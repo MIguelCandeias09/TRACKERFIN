@@ -222,7 +222,7 @@ Error: #ef4444
 | API routes | `backend/src/routes/` |
 | Components | `src/components/` |
 | Services | `src/services/` |
-| Design docs | `docs/FRONTEND.md` |
+| Design docs | `FRONTEND.md` |
 
 ---
 

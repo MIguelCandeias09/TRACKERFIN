@@ -4,7 +4,7 @@ Coisas identificadas e **deliberadamente não corrigidas**, com a razão. Não �
 lista de tudo o que falta ao projeto — é a lista do que foi visto de perto,
 avaliado, e adiado por uma razão concreta.
 
-Última atualização: Vaga 4 de remediação (2026-08-12).
+Última atualização: arrumação da estrutura de ficheiros (2026-08-13).
 
 ---
 
@@ -145,7 +145,8 @@ Achados reais, atribuídos a vagas seguintes ou ainda sem dono:
   sensíveis e sem métricas — numa app de segurança, um incidente é hoje
   invisível.
 - **Documentação divergente**: `docs/API.md` e `docs/ARCHITECTURE.md` descrevem
-  outra aplicação (MongoDB, endpoints inexistentes).
+  outra aplicação (MongoDB, endpoints inexistentes). **A extensão real foi
+  medida na arrumação de 2026-08-13 e é muito maior — ver a secção final.**
 
 ---
 
@@ -235,3 +236,56 @@ já não está instalado.
 - **As abas "Infraestrutura" e "Alertas" do painel admin** continuam
   placeholders "Em desenvolvimento". Ficaram: estão honestamente rotuladas, que
   era o problema real das ações que só faziam `console.log`.
+
+---
+
+## Achados registados e não corrigidos (arrumação de estrutura, 2026-08-13)
+
+Encontrados ao arrumar a estrutura de ficheiros. A arrumação era deliberadamente
+de baixo âmbito — mover, apagar o que está morto, agrupar — portanto nada disto
+foi corrigido nela.
+
+### O `.claude/launch.json` esteve num repositório público
+
+O `.claude/launch.json` esteve versionado num repositório público com caminhos
+absolutos locais e nomes de oito projetos de clientes. O `.gitignore` impede
+daqui para a frente; o histórico público mantém-nos. Decidir se justifica
+reescrever histórico com `git filter-repo`.
+
+O mesmo se aplica ao `.claude/settings.local.json`, despistado ao mesmo tempo,
+que continha um caminho para outro projeto (`_FOOTAR/PD_FOOTAR`).
+
+### A documentação divergente é maior do que esta lista dizia
+
+A entrada anterior nomeava dois ficheiros. Medido: **12 ficheiros markdown
+mencionam MongoDB 59 vezes**, incluindo o `README.md`, o `docs/QUICKSTART.md` e
+o `docs/DATABASE.md`, cujo título é literalmente `# Database Schema - MongoDB`.
+A stack real é PostgreSQL + PostGIS + Sequelize desde o início.
+
+Também não foi tocado, e é da mesma família: a árvore de `## Estrutura do
+Projeto` do `README.md` descreve `models/` como "Mongoose schemas" e lista um
+`docs/` com quatro ficheiros quando tem onze.
+
+**Porque não se corrigiu na arrumação:** reescrever documentação é trabalho de
+conteúdo, não de arrumação. Um ficheiro mudado de pasta continua a dizer a
+verdade sobre o sítio onde está; um ficheiro reescrito é uma afirmação nova
+sobre o sistema, e essa precisa de ser verificada contra o código, ficheiro a
+ficheiro. É uma vaga própria.
+
+### Quatro worktrees paradas em `85be021`
+
+```
+happy-cohen-1c746b         85be021 [claude/happy-cohen-1c746b]
+hardcore-ptolemy-0ba20b    85be021 (detached HEAD)
+vibrant-chatelet-1ea2bb    85be021 (detached HEAD)
+zealous-kowalevski-562c65  85be021 (detached HEAD)
+```
+
+São a causa documentada de **três auditorias terem corrido contra a árvore
+errada** (ver `docs/decisoes.md`, Vagas 2, 3 e 4): uma análise aberta numa destas
+pastas parece perfeitamente saudável — os ficheiros existem, o código lê-se, os
+números de linha até são plausíveis — e descreve um estado do projeto com meses.
+
+Limpam-se com `git worktree remove`. Não foram tocadas por estarem fora do
+âmbito da arrumação, que era a estrutura de ficheiros versionados, e
+`.claude/worktrees/` está no `.gitignore`.

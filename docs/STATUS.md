@@ -208,17 +208,17 @@
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
 │  📚 Main Documentation                                                   │
-│     • README.md              Project overview & architecture            │
+│     • ../README.md           Project overview & architecture            │
 │     • QUICKSTART.md          5-minute setup guide                      │
 │     • DEVELOPMENT.md         Developer guidelines & patterns            │
 │     • .instructions.md       Copilot project context                   │
 │                                                                          │
 │  📖 Detailed Guides                                                      │
-│     • docs/SETUP.md          Complete installation guide               │
-│     • docs/FRONTEND.md       Frontend-specific documentation           │
-│     • docs/API.md            REST API endpoint documentation           │
-│     • docs/DATABASE.md       MongoDB schema & examples                 │
-│     • docs/ARCHITECTURE.md   System design overview                    │
+│     • SETUP.md               Complete installation guide               │
+│     • FRONTEND.md            Frontend-specific documentation           │
+│     • API.md                 REST API endpoint documentation           │
+│     • DATABASE.md            MongoDB schema & examples                 │
+│     • ARCHITECTURE.md        System design overview                    │
 │                                                                          │
 │  📊 Project Tracking                                                     │
 │     • PROGRESS.md            Development checklist                      │
