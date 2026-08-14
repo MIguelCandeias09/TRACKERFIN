@@ -4,7 +4,7 @@ Coisas identificadas e **deliberadamente não corrigidas**, com a razão. Não �
 lista de tudo o que falta ao projeto — é a lista do que foi visto de perto,
 avaliado, e adiado por uma razão concreta.
 
-Última atualização: arrumação da estrutura de ficheiros (2026-08-13).
+Última atualização: verificação pós-arrumação (2026-08-14).
 
 ---
 
@@ -123,6 +123,64 @@ código como volume e corre `npm run dev` (`backend/Dockerfile`). O
 `NODE_ENV=${NODE_ENV:-development}` está certo *para este ficheiro* — o que
 falta é o outro ficheiro, o de produção, e a terminação TLS à frente da API e do
 Socket.io (§ F1 da auditoria de segurança, que continua por resolver).
+
+### O compose corrigido não chega aos contentores que já existem
+
+*Encontrado a 2026-08-14, ao verificar a arrumação de estrutura. **Já
+corrigido** — fica registado pela lição, não pelo defeito.*
+
+O `docker-compose.yaml` restringe a base de dados ao loopback desde a Vaga 2
+(§ M9 da auditoria de segurança):
+
+```yaml
+- "127.0.0.1:5432:5432"
+```
+
+O contentor que estava a correr dizia outra coisa:
+
+```
+$ docker port trackerfin_db
+5432/tcp -> 0.0.0.0:5432
+```
+
+O contentor tinha sido criado a **2026-03-24**, antes da correção, e desde então
+só tinha sido reiniciado. **O `docker compose up` reutiliza contentores
+existentes**, portanto a correção esteve cinco meses no ficheiro sem nunca
+existir na máquina — com a base de dados acessível a partir da rede local, que
+era exatamente o que a correção fechava.
+
+Não havia sinal nenhum: o ficheiro estava certo, o `git log` mostrava a correção
+feita, e o contentor arrancava sem se queixar.
+
+**A lição, que é geral e não é sobre esta linha:** uma alteração ao compose só
+existe depois de `docker compose up -d --force-recreate`. Verificar com
+`docker port` ou `docker inspect`, e não pelo ficheiro. É a mesma família de
+erro do `node_modules` desatualizado na imagem do frontend, registado mais
+abaixo: o que está declarado e o que está a correr divergem em silêncio.
+
+**Armadilha ao recriar, se algum dia a `DB_PASSWORD` mudar:** o
+`POSTGRES_PASSWORD` só é aplicado quando o PostgreSQL inicializa um `PGDATA`
+vazio. Com o volume `trackerfin_app_pgdata` já inicializado, recriar o contentor
+com uma password nova **não muda a password da base de dados** — o `up` corre
+sem erro, a base de dados continua a aceitar só a antiga, e é o `backend` que
+falha a autenticar. Rodar a password exige `ALTER USER postgres WITH PASSWORD`
+dentro da base de dados, não uma linha no `.env`.
+
+### A password da base de dados de desenvolvimento é fraca e pública
+
+`password123`. Está no repositório público como valor por omissão em
+`backend/tests/setup/testEnv.js`, e é a password real do volume de
+desenvolvimento desde março.
+
+**Não foi rodada, deliberadamente**, e não ao mesmo tempo que a correção do
+binding acima: duas mudanças no mesmo passo e uma falha não se atribui a
+nenhuma. Com a porta agora só no loopback, a exposição real está fechada.
+
+**Custo conhecido de a rodar**, para quem o fizer não ser apanhado de surpresa:
+o `testEnv.js` só cai no valor por omissão quando `DB_PASSWORD` não está no
+ambiente, e o vitest não lê o `.env`. Rodar a password obriga a exportar
+`DB_PASSWORD` antes de cada `npm test` no backend, ou a arranjar outra forma de
+o carregar. É por isso que é uma mudança própria, e não um detalhe.
 
 ---
 
